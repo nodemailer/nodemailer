@@ -105,7 +105,7 @@ class SESTransport extends EventEmitter {
 
         if (!options || !options.SES || !options.SES.sesClient) {
             const error: NodemailerError = new Error(
-                'Missing SES configuration, expecting { sesClient, SendEmailCommand } from @aws-sdk/client-sesv2, see https://nodemailer.com/transports/ses/'
+                'Missing SES configuration, expecting { sesClient, SendEmailCommand } from @aws-sdk/client-sesv2, see https://nodemailer.com/transports/ses'
             );
             error.code = errors.ECONFIG;
             throw error;

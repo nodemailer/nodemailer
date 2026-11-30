@@ -141,7 +141,7 @@ export function createTransport(transporter?: TransportConfig | Transport<any, a
             const ses = (options as SESTransportOptions).SES as { ses?: unknown; aws?: unknown };
             if (ses.ses && ses.aws) {
                 const error: NodemailerError = new Error(
-                    'Using legacy SES configuration, expecting @aws-sdk/client-sesv2, see https://nodemailer.com/transports/ses/'
+                    'Using legacy SES configuration, expecting @aws-sdk/client-sesv2, see https://nodemailer.com/transports/ses'
                 );
                 error.code = errors.ECONFIG;
                 throw error;
