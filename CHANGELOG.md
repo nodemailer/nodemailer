@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## [10.6.2](https://github.com/nodemailer/nodemailer/compare/v10.6.1...v10.6.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* keep whitespace around a Message-ID out of its angle brackets ([52dcfc0](https://github.com/nodemailer/nodemailer/commit/52dcfc0e568813a829813f0cfa8c260c6ddb3bb8))
+* point the SES configuration errors at a documentation link that resolves ([68c2ffe](https://github.com/nodemailer/nodemailer/commit/68c2ffe31ee11f2682918ab9b06ccf5c22a76460))
+* report a message that can not be built through the send callback ([a85a7e7](https://github.com/nodemailer/nodemailer/commit/a85a7e7c0cf9914cf89d69d9da468a877134709f))
+
 ## [10.6.1](https://github.com/nodemailer/nodemailer/compare/v10.6.0...v10.6.1) (2026-11-20)
 
 
