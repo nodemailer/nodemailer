@@ -1,0 +1,15 @@
+version: 2
+
+updates:
+    # The workflows pin every action to a commit, so a moved tag cannot change what runs next to
+    # the npm publishing identity. This entry is what keeps those pins current
+    - package-ecosystem: github-actions
+      directory: /
+      schedule:
+          interval: monthly
+      groups:
+          actions:
+              patterns:
+                  - '*'
+      commit-message:
+          prefix: ci
