@@ -188,6 +188,55 @@ export default class MailMessage<T = SentMessageInfo> {
     }
 
     resolveAll(callback: MailMessageDataCallback): void {
+        let keys: [MailDataBag, string | number][];
+        try {
+            keys = this._prepareResolve();
+        } catch (err) {
+            // message data that can not be read as text, see MimeNode.stream()
+            return (callback as ResultCallback<MailMessageData>)(err as Error);
+        }
+
+        let pos = 0;
+        const resolveNext = (): void => {
+            if (pos >= keys.length) {
+                return callback(null, this.data);
+            }
+            const args = keys[pos++];
+            if (!args[0] || !args[0][args[1]]) {
+                return resolveNext();
+            }
+            shared.resolveContent(...args, { disableFileAccess: this.data.disableFileAccess, disableUrlAccess: this.data.disableUrlAccess }, (err, value) => {
+                if (err) {
+                    return (callback as ResultCallback<MailMessageData>)(err);
+                }
+
+                const node = {
+                    content: value
+                };
+                if (args[0][args[1]] && typeof args[0][args[1]] === 'object' && !Buffer.isBuffer(args[0][args[1]])) {
+                    // The keys are the caller's, so copying them takes the same "__proto__"
+                    // rule as the constructor. `key in node` stays as the already-set test
+                    // here, unlike for the defaults: it also skips the Object.prototype
+                    // member names, and letting message data land a `toString` string on a
+                    // node only buys a TypeError the first time something stringifies it.
+                    shared.copyOwnKeys(node, args[0][args[1]], key => key in node || ['content', 'path', 'href', 'raw'].includes(key));
+                }
+
+                args[0][args[1]] = node;
+                resolveNext();
+            });
+        };
+
+        setImmediate(() => resolveNext());
+    }
+
+    /**
+     * Fills in the attachment defaults, parses the address fields and lists the content values
+     * resolveAll has to resolve
+     *
+     * @internal
+     */
+    _prepareResolve(): [MailDataBag, string | number][] {
         const keys: [MailDataBag, string | number][] = [
             [this.data, 'html'],
             [this.data, 'text'],
@@ -248,38 +297,7 @@ export default class MailMessage<T = SentMessageInfo> {
             }
         });
 
-        let pos = 0;
-        const resolveNext = (): void => {
-            if (pos >= keys.length) {
-                return callback(null, this.data);
-            }
-            const args = keys[pos++];
-            if (!args[0] || !args[0][args[1]]) {
-                return resolveNext();
-            }
-            shared.resolveContent(...args, { disableFileAccess: this.data.disableFileAccess, disableUrlAccess: this.data.disableUrlAccess }, (err, value) => {
-                if (err) {
-                    return (callback as ResultCallback<MailMessageData>)(err);
-                }
-
-                const node = {
-                    content: value
-                };
-                if (args[0][args[1]] && typeof args[0][args[1]] === 'object' && !Buffer.isBuffer(args[0][args[1]])) {
-                    // The keys are the caller's, so copying them takes the same "__proto__"
-                    // rule as the constructor. `key in node` stays as the already-set test
-                    // here, unlike for the defaults: it also skips the Object.prototype
-                    // member names, and letting message data land a `toString` string on a
-                    // node only buys a TypeError the first time something stringifies it.
-                    shared.copyOwnKeys(node, args[0][args[1]], key => key in node || ['content', 'path', 'href', 'raw'].includes(key));
-                }
-
-                args[0][args[1]] = node;
-                resolveNext();
-            });
-        };
-
-        setImmediate(() => resolveNext());
+        return keys;
     }
 
     /**
@@ -319,71 +337,86 @@ export default class MailMessage<T = SentMessageInfo> {
             data.envelope = envelope;
             data.messageId = messageId;
 
-            ['html', 'text', 'watchHtml', 'amp'].forEach(key => {
-                if (data[key] && data[key].content) {
-                    if (typeof data[key].content === 'string') {
-                        data[key] = data[key].content;
-                    } else if (Buffer.isBuffer(data[key].content)) {
-                        data[key] = data[key].content.toString();
-                    }
-                }
-            });
-
-            if (data.icalEvent && Buffer.isBuffer(data.icalEvent.content)) {
-                data.icalEvent.content = data.icalEvent.content.toString('base64');
-                data.icalEvent.encoding = 'base64';
-            }
-
-            if (data.alternatives && data.alternatives.length) {
-                data.alternatives.forEach((alternative: MailComposerAlternative) => {
-                    if (alternative && alternative.content && Buffer.isBuffer(alternative.content)) {
-                        alternative.content = alternative.content.toString('base64');
-                        alternative.encoding = 'base64';
-                    }
-                });
-            }
-
-            if (data.attachments && data.attachments.length) {
-                data.attachments.forEach((attachment: MailComposerAttachment) => {
-                    if (attachment && attachment.content && Buffer.isBuffer(attachment.content)) {
-                        attachment.content = attachment.content.toString('base64');
-                        attachment.encoding = 'base64';
-                    }
-                });
-            }
-
-            data.normalizedHeaders = {};
-            Object.keys(data.headers || {}).forEach(key => {
-                if (shared.isProtoKey(key)) {
-                    return;
-                }
-                let value = ([] as any[]).concat(data.headers[key] || []).shift();
-                value = (value && value.value) || value;
-                if (value) {
-                    if (['references', 'in-reply-to', 'message-id', 'content-id'].includes(key)) {
-                        value = this.message.encodeHeaderValue(key, value);
-                    }
-                    data.normalizedHeaders[key] = value;
-                }
-            });
-
-            if (data.list && typeof data.list === 'object') {
-                const listHeaders = this._getListHeaders(data.list);
-                listHeaders.forEach(entry => {
-                    data.normalizedHeaders[entry.key] = entry.value.map(val => (val && val.value) || val).join(', ');
-                });
-            }
-
-            if (data.references) {
-                data.normalizedHeaders.references = this.message.encodeHeaderValue('references', data.references);
-            }
-
-            if (data.inReplyTo) {
-                data.normalizedHeaders['in-reply-to'] = this.message.encodeHeaderValue('in-reply-to', data.inReplyTo);
+            try {
+                this._normalizeResolved(data);
+            } catch (err) {
+                // message data that can not be read as text, see MimeNode.stream()
+                return (callback as ResultCallback<MailMessageData>)(err as Error);
             }
 
             return callback(null, data);
         });
+    }
+
+    /**
+     * Turns the resolved message data into its JSON form: content as text or base64 and the
+     * headers the message is going to carry
+     *
+     * @internal
+     */
+    _normalizeResolved(data: MailDataBag): void {
+        ['html', 'text', 'watchHtml', 'amp'].forEach(key => {
+            if (data[key] && data[key].content) {
+                if (typeof data[key].content === 'string') {
+                    data[key] = data[key].content;
+                } else if (Buffer.isBuffer(data[key].content)) {
+                    data[key] = data[key].content.toString();
+                }
+            }
+        });
+
+        if (data.icalEvent && Buffer.isBuffer(data.icalEvent.content)) {
+            data.icalEvent.content = data.icalEvent.content.toString('base64');
+            data.icalEvent.encoding = 'base64';
+        }
+
+        if (data.alternatives && data.alternatives.length) {
+            data.alternatives.forEach((alternative: MailComposerAlternative) => {
+                if (alternative && alternative.content && Buffer.isBuffer(alternative.content)) {
+                    alternative.content = alternative.content.toString('base64');
+                    alternative.encoding = 'base64';
+                }
+            });
+        }
+
+        if (data.attachments && data.attachments.length) {
+            data.attachments.forEach((attachment: MailComposerAttachment) => {
+                if (attachment && attachment.content && Buffer.isBuffer(attachment.content)) {
+                    attachment.content = attachment.content.toString('base64');
+                    attachment.encoding = 'base64';
+                }
+            });
+        }
+
+        data.normalizedHeaders = {};
+        Object.keys(data.headers || {}).forEach(key => {
+            if (shared.isProtoKey(key)) {
+                return;
+            }
+            let value = ([] as any[]).concat(data.headers[key] || []).shift();
+            value = (value && value.value) || value;
+            if (value) {
+                if (['references', 'in-reply-to', 'message-id', 'content-id'].includes(key)) {
+                    value = this.message.encodeHeaderValue(key, value);
+                }
+                data.normalizedHeaders[key] = value;
+            }
+        });
+
+        if (data.list && typeof data.list === 'object') {
+            const listHeaders = this._getListHeaders(data.list);
+            listHeaders.forEach(entry => {
+                data.normalizedHeaders[entry.key] = entry.value.map(val => (val && val.value) || val).join(', ');
+            });
+        }
+
+        if (data.references) {
+            data.normalizedHeaders.references = this.message.encodeHeaderValue('references', data.references);
+        }
+
+        if (data.inReplyTo) {
+            data.normalizedHeaders['in-reply-to'] = this.message.encodeHeaderValue('in-reply-to', data.inReplyTo);
+        }
     }
 
     setMailerHeader(): void {

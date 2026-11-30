@@ -1014,7 +1014,20 @@ class MimeNode {
     }
 
     stream(outputStream: Writable, options: MimeNodeStreamOptions, done: (err?: Error | null) => void): void {
-        const transferEncoding = this.getTransferEncoding();
+        let transferEncoding: string | false;
+        let headers = '';
+        try {
+            transferEncoding = this.getTransferEncoding();
+            if (!this._raw) {
+                headers = this.buildHeaders();
+            }
+        } catch (err) {
+            // a header value that can not be turned into text, such as an object with a
+            // toString that is not a function. SMTP, pooled SMTP and SES build the message
+            // after sendMail() has returned, and a child node is always built from a timer,
+            // so thrown from here the error would reach no caller and end the process
+            return done(err as Error);
+        }
 
         // the streams this node is reading from. A consumer that goes away mid-message destroys
         // the output, and these are released with it instead of staying paused with a file or a
@@ -1172,7 +1185,7 @@ class MimeNode {
                 finished(raw, { writable: false }, err => (err ? callback(err) : finalize()));
             });
         } else {
-            outputStream.write(this.buildHeaders() + '\r\n\r\n');
+            outputStream.write(headers + '\r\n\r\n');
             setImmediate(sendContent);
         }
     }

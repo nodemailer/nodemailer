@@ -414,7 +414,9 @@ class SMTPPool extends EventEmitter {
 
         const entry = (connection.queueEntry = this._queue.shift() as SMTPPoolQueueEntry);
         entry.resource = connection;
-        entry.messageId = ((connection.queueEntry.mail.message.getHeader('message-id') || '') as string).replace(/[<>\s]/g, '');
+        // only used for logging. A value that is not a string is refused when the message is built
+        const messageId = connection.queueEntry.mail.message.getHeader('message-id');
+        entry.messageId = typeof messageId === 'string' ? messageId.replace(/[<>\s]/g, '') : '';
 
         connection.available = false;
 
