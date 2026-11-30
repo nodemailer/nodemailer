@@ -10,8 +10,10 @@ import zlib from 'node:zlib';
 import { PassThrough } from 'node:stream';
 import type { AddressInfo, Socket } from 'node:net';
 
-const HTTP_PORT = 19998;
-const HTTPS_PORT = 19993;
+// Assigned when the servers start listening. The ports are picked by the system, so a service
+// that happens to run on the developer's machine can not answer in place of the test server
+let HTTP_PORT = 0;
+let HTTPS_PORT = 0;
 
 const httpsOptions = {
     key:
@@ -230,8 +232,12 @@ describe('NMFetch Tests', { timeout: 50 * 1000 }, () => {
             res.end('Hello World HTTPS\n');
         });
 
-        httpServer.listen(HTTP_PORT, () => {
-            httpsServer.listen(HTTPS_PORT, done);
+        httpServer.listen(0, () => {
+            HTTP_PORT = (httpServer.address() as AddressInfo).port;
+            httpsServer.listen(0, () => {
+                HTTPS_PORT = (httpsServer.address() as AddressInfo).port;
+                done();
+            });
         });
     });
 
