@@ -2144,6 +2144,17 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             assert.strictEqual(mb._encodeHeaderValue('message-id', 'abc'), '<abc>');
         });
 
+        it('should keep whitespace around an id out of the brackets', () => {
+            let mb = new MimeNode();
+            for (const key of ['message-id', 'in-reply-to', 'content-id']) {
+                assert.strictEqual(mb._encodeHeaderValue(key, 'id@example.com\n'), '<id@example.com>');
+                assert.strictEqual(mb._encodeHeaderValue(key, '<id@example.com>\r\n'), '<id@example.com>');
+                assert.strictEqual(mb._encodeHeaderValue(key, ' \t<id@example.com> '), '<id@example.com>');
+            }
+            // whitespace between the ids of a multi id value is not touched
+            assert.strictEqual(mb._encodeHeaderValue('in-reply-to', ' <a@example.com> <b@example.com>\n'), '<a@example.com> <b@example.com>');
+        });
+
         it('should strip control chars from message-id', () => {
             let mb = new MimeNode();
             assert.strictEqual(mb._encodeHeaderValue('message-id', 'a\x01b'), '<ab>');

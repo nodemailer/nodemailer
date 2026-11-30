@@ -1668,7 +1668,10 @@ class MimeNode {
                 value = (value || '')
                     .toString()
                     .replace(/\r?\n|\r/g, ' ')
-                    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '');
+                    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
+                    // the brackets are added around what is left, so a line break that came
+                    // along with an id read from a file would end up inside of them
+                    .trim();
 
                 if (value.charAt(0) !== '<') {
                     value = '<' + value;
