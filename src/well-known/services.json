@@ -343,14 +343,6 @@
         "secure": true
     },
 
-    "OpenMailBox": {
-        "description": "OpenMailBox",
-        "aliases": ["OMB", "openmailbox.org"],
-        "host": "smtp.openmailbox.org",
-        "port": 465,
-        "secure": true
-    },
-
     "Outlook365": {
         "description": "Microsoft 365 / Office 365",
         "host": "smtp.office365.com",
@@ -653,14 +645,6 @@
         "secure": true
     },
 
-    "Tutanota": {
-        "description": "Tutanota (Tuta Mail)",
-        "domains": ["tutanota.com", "tuta.com", "tutanota.de", "tuta.io"],
-        "host": "smtp.tutanota.com",
-        "port": 465,
-        "secure": true
-    },
-
     "Yahoo": {
         "description": "Yahoo Mail",
         "domains": ["yahoo.com"],
@@ -675,14 +659,6 @@
         "host": "smtp.yandex.ru",
         "port": 465,
         "secure": true
-    },
-
-    "Zimbra": {
-        "description": "Zimbra Mail Server",
-        "aliases": ["Zimbra Collaboration"],
-        "host": "smtp.zimbra.com",
-        "port": 587,
-        "requireTLS": true
     },
 
     "Zoho": {
