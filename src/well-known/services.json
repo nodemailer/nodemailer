@@ -112,6 +112,13 @@
         "port": 587
     },
 
+    "eusend": {
+        "description": "eusend",
+        "host": "smtp.eusend.dev",
+        "port": 465,
+        "secure": true
+    },
+
     "FastMail": {
         "description": "FastMail",
         "domains": ["fastmail.com", "fastmail.fm"],
