@@ -172,7 +172,8 @@
     "Godaddy": {
         "description": "GoDaddy Email (US)",
         "host": "smtpout.secureserver.net",
-        "port": 25
+        "port": 465,
+        "secure": true
     },
 
     "GodaddyAsia": {
