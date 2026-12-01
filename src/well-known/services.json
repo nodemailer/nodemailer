@@ -179,19 +179,22 @@
     "Godaddy": {
         "description": "GoDaddy Email (US)",
         "host": "smtpout.secureserver.net",
-        "port": 25
+        "port": 465,
+        "secure": true
     },
 
     "GodaddyAsia": {
         "description": "GoDaddy Email (Asia)",
-        "host": "smtp.asia.secureserver.net",
-        "port": 25
+        "host": "smtpout.asia.secureserver.net",
+        "port": 465,
+        "secure": true
     },
 
     "GodaddyEurope": {
         "description": "GoDaddy Email (Europe)",
-        "host": "smtp.europe.secureserver.net",
-        "port": 25
+        "host": "smtpout.europe.secureserver.net",
+        "port": 465,
+        "secure": true
     },
 
     "Groundmail": {
