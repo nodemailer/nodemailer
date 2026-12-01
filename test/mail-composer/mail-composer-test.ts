@@ -1715,6 +1715,57 @@ describe('MailComposer unit tests', () => {
             assert.ok(Buffer.isBuffer(attached[1].content));
             assert.strictEqual((attached[1].content as Buffer).length, 0);
         });
+
+        it('should never open a data url that can not be decoded as a file', async () => {
+            // without a comma there is nothing to decode. Such a value used to stay a file path,
+            // and on Windows "data:x;/../" resolves out of the working directory
+            const traversal = 'data:x;/../' + path.relative(process.cwd(), path.join(__dirname, 'mail-composer-test.ts'));
+            const paths = [traversal, traversal.replace('data:', 'DATA:'), 'data:x;y'];
+            const compiler = new MailComposer({
+                text: 'hello',
+                attachments: paths.map(dataUrl => ({ path: dataUrl })),
+                alternatives: [{ path: traversal }],
+                icalEvent: { path: traversal }
+            });
+
+            // the calendar event comes last in the list
+            const attached = compiler.getAttachments(false).attached;
+            assert.strictEqual(attached.length, paths.length + 1);
+            for (const attachment of attached) {
+                assert.ok(!attachment.path, JSON.stringify(attachment));
+                assert.ok(Buffer.isBuffer(attachment.content), JSON.stringify(attachment));
+                assert.strictEqual((attachment.content as Buffer).length, 0);
+            }
+            assert.deepStrictEqual(
+                attached.slice(0, paths.length).map(attachment => attachment.contentType),
+                paths.map(() => 'application/octet-stream')
+            );
+
+            const raw = (await compiler.compile().build()).toString();
+            assert.ok(!raw.includes('should never open a data url'), 'the file content was attached');
+        });
+
+        it('should decode a data url whose scheme is not lowercase', () => {
+            const compiler = new MailComposer({ attachments: [{ path: 'DATA:text/plain;base64,aGVsbG8=' }, { href: 'Data:text/plain,hi' }] });
+
+            const attached = compiler.getAttachments(false).attached;
+            assert.deepStrictEqual(
+                attached.map(attachment => [attachment.contentType, (attachment.content as Buffer).toString()]),
+                [
+                    ['text/plain', 'hello'],
+                    ['text/plain', 'hi']
+                ]
+            );
+        });
+
+        it('should not change the attachment object it decodes when the data url is invalid', () => {
+            const attachment = { path: 'data:x;y' };
+            const compiler = new MailComposer({ attachments: [attachment] });
+
+            compiler.getAttachments(false);
+
+            assert.deepStrictEqual(attachment, { path: 'data:x;y' });
+        });
     });
 });
 

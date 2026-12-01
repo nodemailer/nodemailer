@@ -105,6 +105,13 @@ type MailDataBag = { [key: string]: any };
 // toString or constructor.
 const hasOwn = (obj: object, key: string): boolean => Object.prototype.hasOwnProperty.call(obj, key);
 
+// a shallow copy of an attachment or alternative entry, so the message can rewrite its fields.
+// Anything that is not a plain entry, such as a stray Buffer or stream, is passed on as it is
+const copyEntry = (entry: unknown): unknown =>
+    entry && typeof entry === 'object' && !Buffer.isBuffer(entry) && typeof (entry as { pipe?: unknown }).pipe !== 'function'
+        ? shared.copyOwnKeys({}, entry)
+        : entry;
+
 export default class MailMessage<T = SentMessageInfo> {
     mailer: Mail<T>;
     data: MailMessageData;
@@ -135,6 +142,17 @@ export default class MailMessage<T = SentMessageInfo> {
 
         // headers is a special case. Allow setting individual default headers
         shared.copyOwnKeys(this.data.headers, defaults.headers, key => hasOwn(this.data.headers as MimeNodeHeaders, key));
+
+        // A send writes into its attachment and alternative lists: attachDataUrls adds the images
+        // it converts and resolveAll replaces each content value with what it read. A list may be
+        // the transporter defaults or one array the caller passes to every message, so each
+        // message gets its own copy, or the content of one message would reach every later one
+        for (const key of ['attachments', 'alternatives'] as const) {
+            const list = this.data[key] as unknown;
+            if (list) {
+                (this.data as MailDataBag)[key] = Array.isArray(list) ? list.map(copyEntry) : copyEntry(list);
+            }
+        }
 
         // force specific keys from transporter options
         ['disableFileAccess', 'disableUrlAccess', 'normalizeHeaderKey', 'maxRecipients'].forEach(key => {

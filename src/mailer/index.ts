@@ -776,6 +776,11 @@ class Mail<out T = SentMessageInfo, out D extends TransportOptions = TransportOp
                     .replace(
                         /(<img\b[^<>]{0,1024} src\s{0,20}=[\s"']{0,20})(data:([^;"'<>\s]{1,255});[^"'>\s]+)/gi,
                         (match: string, prefix: string, dataUri: string, mimeType: string) => {
+                            if (dataUri.indexOf(',') < 0) {
+                                // without a comma there is no data to decode (see parseDataURI),
+                                // so leave the img tag as it is
+                                return match;
+                            }
                             const cid = crypto.randomBytes(10).toString('hex') + '@localhost';
                             if (!mail.data.attachments) {
                                 mail.data.attachments = [];

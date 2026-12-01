@@ -673,8 +673,9 @@ export const parseDataURI = (uri: unknown): ParsedDataURI | null => {
         return null;
     }
 
-    // Early return for non-data URIs to avoid unnecessary processing
-    if (!uri.startsWith('data:')) {
+    // Early return for non-data URIs to avoid unnecessary processing. The scheme is case
+    // insensitive, as every caller that routes a value here tests it with /^data:/i
+    if (!/^data:/i.test(uri)) {
         return null;
     }
 

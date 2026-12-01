@@ -1409,6 +1409,14 @@ class MimeNode {
         }
 
         if (content && typeof content.path === 'string' && !content.href) {
+            if (/^data:/i.test(content.path)) {
+                // a data: url never names a file, the same rule as in resolveContent and
+                // MailComposer. Opened as a path it could resolve out of the working directory
+                const parsed = shared.parseDataURI(content.path);
+                contentStream = new PassThrough();
+                setImmediate(() => contentStream.end(parsed ? parsed.data : Buffer.alloc(0)));
+                return contentStream;
+            }
             if (this._accessDisabled('disableFileAccess')) {
                 contentStream = new PassThrough();
                 setImmediate(() => {

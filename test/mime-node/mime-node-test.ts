@@ -2662,6 +2662,24 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             });
         });
 
+        it('should decode a data: url path instead of opening it as a file', async () => {
+            // a relative "data:x;/../" path resolves out of the working directory on Windows
+            const traversal = 'data:x;/../' + path.relative(process.cwd(), path.join(__dirname, 'fixtures/attachment.bin'));
+            const build = (node: MimeNode): Promise<string> => node.build().then(msg => msg.toString());
+
+            const decoded = await build(new MimeNode('application/octet-stream').setContent({ path: 'DATA:text/plain;base64,aGVsbG8=' }));
+            assert.ok(/^aGVsbG8=$/m.test(decoded), decoded);
+
+            const built = await Promise.all([
+                build(new MimeNode('application/octet-stream').setContent({ path: traversal })),
+                build(new MimeNode().setRaw({ path: traversal }))
+            ]);
+            for (const raw of built) {
+                // the fixture file encodes to this base64 line
+                assert.ok(!raw.includes('w7VrdmEK'), raw);
+            }
+        });
+
         it('should reject file as an attachment', (t, done) => {
             let mb = new MimeNode('application/octet-stream', {
                 disableFileAccess: true

@@ -594,6 +594,95 @@ describe('Mail', () => {
             assert.ok(!raw.includes('Content-ID:'), raw.slice(0, 2000));
         });
 
+        const sendRaw = (transporter: ReturnType<typeof nodemailer.createTransport>, data: SendMailOptions): Promise<string> =>
+            transporter.sendMail(data).then(info => (info.message as Buffer).toString());
+
+        const logo = () => ({ filename: 'logo.txt', content: 'logo', cid: 'logo@example.com' });
+
+        // a data: url whose media type is text/html, the kind of part a planted image would add
+        const plantedDataUri = 'data:text/html;base64,' + Buffer.from('<h1>planted</h1>').toString('base64');
+
+        it('should not add the images of one message to the default attachments of the transporter', async () => {
+            const defaults = { attachments: [logo()] };
+            const transporter = nodemailer.createTransport({ streamTransport: true, buffer: true, attachDataUrls: true }, defaults);
+
+            const first = await sendRaw(transporter, withImage({ html: '<img src="' + pngDataUri + '"><img src="' + plantedDataUri + '">' }));
+            assert.ok(first.includes('Content-Type: image/png; name=image-1.png'), first);
+            assert.ok(first.includes('filename=logo.txt'), first);
+
+            const second = await sendRaw(transporter, { ...message(), to: 'other@example.com', html: '<p>reset</p>' });
+            assert.ok(second.includes('filename=logo.txt'), second);
+            assert.ok(!second.includes('image-1'), second);
+            assert.ok(!second.includes('image-2'), second);
+            assert.deepStrictEqual(defaults.attachments, [logo()]);
+        });
+
+        it('should not add the images of one message to an attachment list the caller reuses', async () => {
+            const attachments = [logo()];
+            const transporter = nodemailer.createTransport({ streamTransport: true, buffer: true, attachDataUrls: true });
+
+            await sendRaw(transporter, withImage({ attachments }));
+            const second = await sendRaw(transporter, { ...message(), attachments, html: '<p>reset</p>' });
+
+            assert.ok(second.includes('filename=logo.txt'), second);
+            assert.ok(!second.includes('image-1.png'), second);
+            assert.deepStrictEqual(attachments, [logo()]);
+        });
+
+        it('should leave a data: url that can not be decoded in the html and keep later messages working', async () => {
+            const defaults = { attachments: [logo()] };
+            const transporter = nodemailer.createTransport({ streamTransport: true, buffer: true, attachDataUrls: true }, defaults);
+            // no comma, so nothing to decode. These used to become attachments opened as file
+            // paths, the last one resolves out of the working directory on Windows
+            const html = '<img src="data:x;y"><img src="data:x;/../../package.json">';
+
+            const first = await sendRaw(transporter, { ...message(), html });
+            assert.ok(first.includes(html), first);
+            assert.ok(!first.includes('@localhost'), first);
+
+            const second = await sendRaw(transporter, message());
+            assert.ok(second.includes('filename=logo.txt'), second);
+            assert.deepStrictEqual(defaults.attachments, [logo()]);
+        });
+
+        it('should convert a data: image whose scheme is not lowercase', async () => {
+            const raw = await render({ attachDataUrls: true }, withImage({ html: '<img alt="dot" src="DATA:' + pngDataUri.slice(5) + '">' }));
+
+            assert.ok(raw.includes('Content-ID: <' + embeddedCid(raw) + '>'), raw);
+            assert.ok(raw.includes('Content-Type: image/png; name=image-1.png'), raw);
+        });
+
+        it('should send when the attachment lists it is given can not be modified', async () => {
+            // freezing makes any write into the lists or their entries throw, which a send
+            // turned into an uncaught exception
+            const freeze = () => ({
+                attachments: Object.freeze([Object.freeze(logo())]),
+                alternatives: Object.freeze([Object.freeze({ contentType: 'text/x-web-markdown', content: '**hi**' })])
+            });
+
+            await Promise.all(
+                [{ streamTransport: true, buffer: true }, { jsonTransport: true }].flatMap(options => [
+                    nodemailer.createTransport({ ...options, attachDataUrls: true }, freeze() as any).sendMail(withImage()),
+                    nodemailer.createTransport({ ...options, attachDataUrls: true }).sendMail(withImage(freeze() as any))
+                ])
+            );
+        });
+
+        it('should not write the content the JSON transport resolves back into the default attachments', async () => {
+            const fileDefaults = () => ({
+                attachments: [{ filename: 'test.ts', path: __filename }],
+                alternatives: [{ contentType: 'text/x-web-markdown', path: __filename }]
+            });
+            const defaults = fileDefaults();
+            const transporter = nodemailer.createTransport({ jsonTransport: true }, defaults);
+
+            const info = await transporter.sendMail(message());
+            const sent = JSON.parse(info.message as unknown as string);
+            assert.ok(sent.attachments[0].content, 'the attachment was not resolved');
+
+            assert.deepStrictEqual(defaults, fileDefaults());
+        });
+
         it('should fail the send when the html can not be resolved', (t, done) => {
             const transporter = nodemailer.createTransport({ streamTransport: true, attachDataUrls: true, disableFileAccess: true });
 

@@ -811,9 +811,20 @@ class MailComposer {
             return element;
         }
 
-        if (!dataUrl.startsWith('data:')) {
+        if (!/^data:/i.test(dataUrl)) {
             return element;
         }
+
+        // A data: url never names a file. Returned as is, one that can not be decoded would be
+        // opened as a relative file path, and on Windows "data:x;/../" climbs out of the
+        // working directory, so it becomes empty content instead
+        const emptyContent = (contentType: string): T =>
+            Object.assign(copyOwnKeys({} as T, element), {
+                path: false,
+                href: false,
+                content: Buffer.alloc(0),
+                contentType: element.contentType || contentType
+            });
 
         if (dataUrl.length > 52428800) {
             // 52428800 chars = 50MB limit for data URL string (~37.5MB decoded image)
@@ -831,23 +842,18 @@ class MailComposer {
             }
 
             // Return empty content for excessively long data URLs
-            return Object.assign(copyOwnKeys({} as T, element), {
-                path: false,
-                href: false,
-                content: Buffer.alloc(0),
-                contentType: element.contentType || detectedType
-            });
+            return emptyContent(detectedType);
         }
 
         let parsedDataUri: ParsedDataURI | null;
         try {
             parsedDataUri = parseDataURI(dataUrl);
         } catch (_err) {
-            return element;
+            parsedDataUri = null;
         }
 
         if (!parsedDataUri) {
-            return element;
+            return emptyContent('application/octet-stream');
         }
 
         element.content = parsedDataUri.data;
