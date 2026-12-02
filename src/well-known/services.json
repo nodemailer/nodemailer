@@ -630,7 +630,7 @@
         "host": "tlsrelay.teneo.be",
         "port": 587,
         "requireTLS": true
-      },
+    },
     
     "Tipimail": {
         "description": "Tipimail (email delivery service)",
