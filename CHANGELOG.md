@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## [10.6.3](https://github.com/nodemailer/nodemailer/compare/v10.6.2...v10.6.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* keep the attachments of one message out of every later message ([ef6ca78](https://github.com/nodemailer/nodemailer/commit/ef6ca781368464c6ef1472aaee1caf30bfa89cd7))
+* **services:** connect to GoDaddy on port 465 with TLS ([4b0a14f](https://github.com/nodemailer/nodemailer/commit/4b0a14f7e6bad142a1427042a00c975485d22c07)), closes [#1932](https://github.com/nodemailer/nodemailer/issues/1932)
+* **services:** remove presets whose SMTP hosts do not exist ([1054218](https://github.com/nodemailer/nodemailer/commit/1054218138f83ce0e8075fb5d8c59e8a2e3b3766)), closes [#1933](https://github.com/nodemailer/nodemailer/issues/1933)
+
 ## [10.6.2](https://github.com/nodemailer/nodemailer/compare/v10.6.1...v10.6.2) (2026-11-30)
 
 
