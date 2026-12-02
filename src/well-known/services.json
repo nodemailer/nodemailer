@@ -631,7 +631,7 @@
         "port": 587,
         "requireTLS": true
     },
-    
+
     "Tipimail": {
         "description": "Tipimail (email delivery service)",
         "host": "smtp.tipimail.com",
