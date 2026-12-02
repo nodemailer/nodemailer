@@ -625,6 +625,13 @@
         "secure": false
     },
 
+    "Teneo": {
+        "description": "Teneo",
+        "host": "tlsrelay.teneo.be",
+        "port": 587,
+        "requireTLS": true
+      },
+    
     "Tipimail": {
         "description": "Tipimail (email delivery service)",
         "host": "smtp.tipimail.com",
