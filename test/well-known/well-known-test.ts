@@ -48,6 +48,15 @@ describe('Well-Known Services Tests', () => {
             });
         });
 
+        it('Should find BOL by its domain', () => {
+            assert.deepStrictEqual(wellKnown('test@bol.com.br'), {
+                description: 'BOL Mail (Brazilian provider)',
+                host: 'smtps.bol.com.br',
+                port: 587,
+                requireTLS: true
+            });
+        });
+
         it('Should find no match', () => {
             assert.strictEqual(wellKnown('zzzzzz'), false);
         });

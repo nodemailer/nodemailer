@@ -63,7 +63,7 @@
     "BOL": {
         "description": "BOL Mail (Brazilian provider)",
         "domains": ["bol.com.br"],
-        "host": "smtp.bol.com.br",
+        "host": "smtps.bol.com.br",
         "port": 587,
         "requireTLS": true
     },
