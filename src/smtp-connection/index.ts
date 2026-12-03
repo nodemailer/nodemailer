@@ -1606,11 +1606,31 @@ class SMTPConnection extends EventEmitter {
         // close() forgets the send in flight, it is completed with this same error afterwards so
         // a late message stream error has nothing left to report
         const pendingSend = this._pendingSend;
+        const refusal = pendingSend && this._envelopeRefusal();
         this.emit('error', err);
         this.close();
         if (pendingSend) {
-            pendingSend.callback(err);
+            pendingSend.callback(refusal || err);
         }
+    }
+
+    /**
+     * The refusal a pipelined envelope already holds, for a send that fails before the reply to
+     * DATA decides it. It tells more than the connection error that cut the session short
+     *
+     * @returns The refusal, or null when the server has not refused the message
+     * @internal
+     */
+    _envelopeRefusal(): NodemailerError | null {
+        const envelope = this._envelope as SMTPConnectionEnvelope | false;
+        if (!envelope || !envelope.pipelined) {
+            return null;
+        }
+        if (envelope.mailError) {
+            return envelope.mailError;
+        }
+        // the recipients are only all refused once every RCPT TO has been answered
+        return this._recipientQueue.length ? null : this._envelopeError('');
     }
 
     /** @internal */
@@ -1658,6 +1678,16 @@ class SMTPConnection extends EventEmitter {
      */
     _onClose(): void {
         let serverResponse: string | false = false;
+
+        // Replies that came in the same chunk as the FIN are still queued for setImmediate(), but
+        // they are complete, so the send in flight gets to see them before the close is reported
+        while (this._pendingSend && this._responseQueue.length && !this._destroyed) {
+            const queued = this._responseQueue.length;
+            this._processResponse();
+            if (this._responseQueue.length >= queued) {
+                break;
+            }
+        }
 
         if (this._remainder && this._remainder.trim()) {
             this.lastServerResponse = serverResponse = decodeServerResponse(this._remainder.trim());

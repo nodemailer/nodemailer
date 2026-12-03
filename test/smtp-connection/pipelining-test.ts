@@ -145,3 +145,74 @@ describe('SMTPConnection envelope pipelining', { timeout: 10000 }, () => {
         }
     });
 });
+
+// gh-1937: the server refuses part of a pipelined envelope and closes the connection without a 421
+describe('SMTPConnection pipelined refusal followed by a close', { timeout: 10000 }, () => {
+    async function sendAndClose(script: RawServerScript): Promise<NodemailerError | null> {
+        const server = await rawServer(script);
+        try {
+            const client = await connect(server);
+            client.on('error', () => {});
+            const { err } = await send(client, ['a@example.com']);
+            return err;
+        } finally {
+            await closeServer(server);
+        }
+    }
+
+    it('reports a refused sender', async () => {
+        const err = await sendAndClose({
+            MAIL: (line, socket) => {
+                socket.end('550 5.7.1 Client host blocked\r\n');
+            }
+        });
+        assert.ok(err);
+        assert.strictEqual(err.code, 'EENVELOPE');
+        assert.strictEqual(err.command, 'MAIL FROM');
+        assert.strictEqual(err.responseCode, 550);
+    });
+
+    it('reports a refused recipient when DATA is never answered', async () => {
+        const err = await sendAndClose({
+            RCPT: (line, socket) => {
+                socket.end('550 5.1.1 No such user\r\n');
+            }
+        });
+        assert.ok(err);
+        assert.strictEqual(err.code, 'EENVELOPE');
+        assert.strictEqual(err.responseCode, 550);
+        assert.deepStrictEqual(err.rejected, ['a@example.com']);
+    });
+
+    it('reports a refused recipient when the connection is reset', async () => {
+        const err = await sendAndClose({
+            RCPT: (line, socket) => {
+                socket.write('550 5.1.1 No such user\r\n', () => setTimeout(() => socket.resetAndDestroy(), 20));
+            },
+            DATA: false
+        });
+        assert.ok(err);
+        assert.strictEqual(err.code, 'EENVELOPE');
+        assert.strictEqual(err.responseCode, 550);
+    });
+
+    for (const close of ['end', 'reset'] as const) {
+        it(`handles the replies that arrive with the ${close === 'end' ? 'FIN' : 'reset'}`, async () => {
+            const err = await sendAndClose({
+                MAIL: false,
+                RCPT: false,
+                DATA: (line, socket) => {
+                    const replies = '250 2.1.0 OK\r\n451 4.7.1 Try again later\r\n554 5.5.1 No valid recipients\r\n';
+                    if (close === 'end') {
+                        socket.end(replies);
+                    } else {
+                        socket.write(replies, () => socket.resetAndDestroy());
+                    }
+                }
+            });
+            assert.ok(err);
+            assert.strictEqual(err.code, 'EENVELOPE');
+            assert.strictEqual(err.responseCode, 451);
+        });
+    }
+});
