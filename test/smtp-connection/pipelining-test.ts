@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { closeRawServer as closeServer, createClient, startRawServerAsync, type RawServer, type RawServerScript } from './raw-smtp-server.js';
+import { closeRawServer as closeServer, createClient, startRawServerAsync, type RawReply, type RawServer, type RawServerScript } from './raw-smtp-server.js';
 import type SMTPConnection from '../../src/smtp-connection/index.js';
 import type { NodemailerError } from '../../src/errors.js';
 
@@ -143,5 +143,108 @@ describe('SMTPConnection envelope pipelining', { timeout: 10000 }, () => {
         } finally {
             await closeServer(server);
         }
+    });
+});
+
+// gh-1937: a server that refuses part of a pipelined envelope and then drops the connection without
+// a 421 never answers DATA, the send must still fail with the refusal and not a connection error
+describe('SMTPConnection pipelined refusal followed by a lost connection', { timeout: 10000 }, () => {
+    async function sendWith(script: RawServerScript, to: string[] = ['a@example.com']): Promise<NodemailerError> {
+        const server = await rawServer(script);
+        try {
+            const client = await connect(server);
+            client.on('error', () => false);
+            const { err } = await send(client, to);
+            assert.ok(err);
+            return err;
+        } finally {
+            await closeServer(server);
+        }
+    }
+
+    // the reply is the last thing the server sends, the commands after it get no answer
+    const thenClose =
+        (reply: string): RawReply =>
+        (line, socket) => {
+            socket.end(reply);
+        };
+    const thenReset =
+        (reply: string): RawReply =>
+        (line, socket) => {
+            socket.write(reply, () => setTimeout(() => socket.resetAndDestroy(), 20));
+        };
+
+    for (const [how, lose] of [
+        ['closes', thenClose],
+        ['resets the connection', thenReset]
+    ] as const) {
+        it(`reports a refused sender when the server ${how}`, async () => {
+            const err = await sendWith({ MAIL: lose('550 5.7.1 Client host blocked\r\n'), RCPT: false, DATA: false });
+            assert.strictEqual(err.code, 'EENVELOPE');
+            assert.strictEqual(err.command, 'MAIL FROM');
+            assert.strictEqual(err.responseCode, 550);
+            assert.strictEqual(err.permanent, true);
+        });
+
+        it(`reports refused recipients when the server ${how} before answering DATA`, async () => {
+            const err = await sendWith({ RCPT: lose('550 5.1.1 No such user\r\n'), DATA: false });
+            assert.strictEqual(err.code, 'EENVELOPE');
+            assert.strictEqual(err.command, 'RCPT TO');
+            assert.strictEqual(err.responseCode, 550);
+            assert.deepStrictEqual(err.rejected, ['a@example.com']);
+        });
+    }
+
+    it('keeps the connection error while some RCPT TO replies are missing', async () => {
+        // the second recipient was never answered, it may have been accepted
+        let rcpt = 0;
+        const err = await sendWith(
+            {
+                RCPT: (line, socket) => {
+                    if (++rcpt === 1) {
+                        socket.end('550 5.1.1 No such user\r\n');
+                    }
+                },
+                DATA: false
+            },
+            ['a@example.com', 'b@example.com']
+        );
+        assert.strictEqual(err.code, 'ECONNECTION');
+    });
+
+    it('keeps the connection error when nothing was refused', async () => {
+        const err = await sendWith({ RCPT: thenClose('250 2.1.5 ok\r\n'), DATA: false });
+        assert.strictEqual(err.code, 'ECONNECTION');
+    });
+
+    it('handles the replies that arrive in the same chunk as the close', async () => {
+        // over TLS the 'close' event usually runs before the replies queued for the next tick,
+        // feed the chunk and the close in one go to get that order every time
+        const server = await rawServer({ MAIL: false, RCPT: false, DATA: false });
+        try {
+            const client = await connect(server);
+            client.on('error', () => false);
+            const result = send(client, ['a@example.com']);
+            await new Promise<void>(resolve => server.on('command', line => line === 'DATA' && resolve()));
+            client._onData(Buffer.from('250 2.1.0 OK\r\n451 4.7.1 Try again later\r\n554 5.5.1 No valid recipients\r\n'));
+            client._onClose();
+            const { err } = await result;
+            assert.ok(err);
+            assert.strictEqual(err.code, 'EENVELOPE');
+            assert.strictEqual(err.responseCode, 451);
+            assert.strictEqual(err.permanent, false);
+        } finally {
+            await closeServer(server);
+        }
+    });
+
+    it('handles the replies written together with the FIN', async () => {
+        const err = await sendWith({
+            MAIL: false,
+            RCPT: false,
+            DATA: thenClose('250 2.1.0 OK\r\n451 4.7.1 Try again later\r\n554 5.5.1 No valid recipients\r\n')
+        });
+        assert.strictEqual(err.code, 'EENVELOPE');
+        assert.strictEqual(err.responseCode, 451);
     });
 });

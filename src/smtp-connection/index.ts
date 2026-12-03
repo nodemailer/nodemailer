@@ -1492,12 +1492,31 @@ class SMTPConnection extends EventEmitter {
             return;
         }
         const pendingSend = this._pendingSend;
-        const envelope = this._envelope as SMTPConnectionEnvelope | false;
         this._responseActions = [];
         this.close();
         if (pendingSend) {
-            pendingSend.callback((envelope && envelope.mailError) || this._formatError('Server closed the connection', 'ECONNECTION', str, 'CONN'));
+            pendingSend.callback(this._pipelinedRefusal() || this._formatError('Server closed the connection', 'ECONNECTION', str, 'CONN'));
         }
+    }
+
+    /**
+     * The refusal a pipelined envelope already holds when the session ends before the reply to
+     * DATA decides the message: the refused sender, or every recipient refused once all the
+     * RCPT TO replies are in. It is the reason the message failed, the connection loss is not
+     *
+     * @returns The refusal, or null when the server has not refused the message
+     * @internal
+     */
+    _pipelinedRefusal(): NodemailerError | null {
+        const envelope = this._envelope as SMTPConnectionEnvelope | false;
+        if (!envelope || !envelope.pipelined) {
+            return null;
+        }
+        // a refused sender decides at once, the recipients only once every RCPT TO is answered
+        if (!envelope.mailError && (this._recipientQueue.length || !envelope.rejected.length)) {
+            return null;
+        }
+        return this._envelopeError('');
     }
 
     /**
@@ -1606,10 +1625,11 @@ class SMTPConnection extends EventEmitter {
         // close() forgets the send in flight, it is completed with this same error afterwards so
         // a late message stream error has nothing left to report
         const pendingSend = this._pendingSend;
+        const refusal = pendingSend && this._pipelinedRefusal();
         this.emit('error', err);
         this.close();
         if (pendingSend) {
-            pendingSend.callback(err);
+            pendingSend.callback(refusal || err);
         }
     }
 
@@ -1658,6 +1678,8 @@ class SMTPConnection extends EventEmitter {
      */
     _onClose(): void {
         let serverResponse: string | false = false;
+
+        this._drainResponseQueue();
 
         if (this._remainder && this._remainder.trim()) {
             this.lastServerResponse = serverResponse = decodeServerResponse(this._remainder.trim());
@@ -1860,6 +1882,19 @@ class SMTPConnection extends EventEmitter {
 
         // resume in case the socket was paused
         socketPlain.resume();
+    }
+
+    /**
+     * Handles the complete replies still queued when the socket closes. _processResponse() takes
+     * one reply per tick, so the 'close' that arrived together with the last replies can run
+     * first, and a pipelined send would lose the refusal those replies carry
+     * @internal
+     */
+    _drainResponseQueue(): void {
+        // a reply that was never completed stays on the queue, there is no rest to wait for
+        while (this._pendingSend && !this._destroyed && this._responseQueue.length && !isPartialResponse(this._responseQueue[0])) {
+            this._processResponse();
+        }
     }
 
     /**
