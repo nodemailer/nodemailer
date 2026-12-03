@@ -171,6 +171,9 @@ describe('SMTPConnection pipelined refusal followed by a lost connection', { tim
     const thenReset =
         (reply: string): RawReply =>
         (line, socket) => {
+            // Linux holds back a small write behind an unacknowledged one (Nagle plus delayed
+            // ACKs), the reset would then discard a reply the client never got to read
+            socket.setNoDelay(true);
             socket.write(reply, () => setTimeout(() => socket.resetAndDestroy(), 20));
         };
 
@@ -187,7 +190,8 @@ describe('SMTPConnection pipelined refusal followed by a lost connection', { tim
         });
 
         it(`reports refused recipients when the server ${how} before answering DATA`, async () => {
-            const err = await sendWith({ RCPT: lose('550 5.1.1 No such user\r\n'), DATA: false });
+            // the MAIL FROM reply goes in the same write, so nothing is left waiting for an ACK
+            const err = await sendWith({ MAIL: false, RCPT: lose('250 2.1.0 OK\r\n550 5.1.1 No such user\r\n'), DATA: false });
             assert.strictEqual(err.code, 'EENVELOPE');
             assert.strictEqual(err.command, 'RCPT TO');
             assert.strictEqual(err.responseCode, 550);
