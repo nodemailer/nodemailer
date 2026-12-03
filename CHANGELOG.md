@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## [10.6.4](https://github.com/nodemailer/nodemailer/compare/v10.6.3...v10.6.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* **services:** connect to BOL Mail at smtps.bol.com.br ([2b1d82d](https://github.com/nodemailer/nodemailer/commit/2b1d82d0a8d9c7529b8966e4d9dfcaee8aa23f84))
+* **smtp-connection:** report a pipelined refusal when the server closes instead of answering DATA ([44eb650](https://github.com/nodemailer/nodemailer/commit/44eb650d365c08781ba8f2d3de69b9cabc2f6ae8)), closes [#1937](https://github.com/nodemailer/nodemailer/issues/1937)
+
 ## [10.6.3](https://github.com/nodemailer/nodemailer/compare/v10.6.2...v10.6.3) (2026-12-02)
 
 
