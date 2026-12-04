@@ -252,6 +252,12 @@ describe('Shared Funcs Tests', { timeout: 100 * 1000 }, () => {
             assert.strictEqual(shared.parseDataURI('DATA:no-comma'), null);
         });
 
+        it('should decode percent-encoded base64 data', () => {
+            // aGVsbG8/ is 'hello?' and aGVsbG8= is 'hello', with '/' and '=' percent-encoded
+            assert.deepStrictEqual(shared.parseDataURI('data:text/plain;base64,aGVsbG8%2F')!.data, Buffer.from('hello?'));
+            assert.deepStrictEqual(shared.parseDataURI('data:text/plain;base64,aGVsbG8%3d')!.data, Buffer.from('hello'));
+        });
+
         it('should keep a malformed percent encoding as it is', () => {
             assert.deepStrictEqual(shared.parseDataURI('data:text/plain,%E0%A4%A')!.data, Buffer.from('%E0%A4%A'));
         });

@@ -720,7 +720,10 @@ export const parseDataURI = (uri: unknown): ParsedDataURI | null => {
     let bufferData: Buffer;
     try {
         if (encoding === 'base64') {
-            bufferData = Buffer.from(data, 'base64');
+            // Base64 has no '%', so any '%XX' is URL percent-encoding (eg. '/' as '%2F',
+            // '=' as '%3D') and is decoded first, as browsers do
+            const base64Data = data.indexOf('%') >= 0 ? data.replace(/%([0-9a-f]{2})/gi, (_m, hex) => String.fromCharCode(parseInt(hex, 16))) : data;
+            bufferData = Buffer.from(base64Data, 'base64');
         } else {
             try {
                 bufferData = Buffer.from(decodeURIComponent(data));
