@@ -109,4 +109,4 @@ Nodemailer is licensed under the **MIT No Attribution license**
 
 ---
 
-The Nodemailer logo was designed by [Sven Kristjansen](https://www.behance.net/kristjansen).
+The Nodemailer logo was designed by Sven Kristjansen.
