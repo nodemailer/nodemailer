@@ -182,7 +182,9 @@ class Cookies {
                     }
 
                     case 'path':
-                        cookie.path = value;
+                        // a Path that does not start with '/' is ignored, so the cookie gets
+                        // the default path instead (RFC 6265 section 5.2.4)
+                        cookie.path = value.charAt(0) === '/' ? value : undefined;
                         break;
 
                     case 'domain':
