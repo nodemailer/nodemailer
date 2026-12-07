@@ -1626,7 +1626,8 @@ class SMTPConnection extends EventEmitter {
         // a late message stream error has nothing left to report
         const pendingSend = this._pendingSend;
         const refusal = pendingSend && this._pipelinedRefusal();
-        this.emit('error', err);
+        // 'error' listeners such as SMTPTransport finish the send before its callback runs
+        this.emit('error', refusal || err);
         this.close();
         if (pendingSend) {
             pendingSend.callback(refusal || err);

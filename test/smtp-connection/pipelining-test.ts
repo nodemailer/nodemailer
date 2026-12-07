@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { closeRawServer as closeServer, createClient, startRawServerAsync, type RawReply, type RawServer, type RawServerScript } from './raw-smtp-server.js';
 import type SMTPConnection from '../../src/smtp-connection/index.js';
+import nodemailer from '../../src/nodemailer.js';
 import type { NodemailerError } from '../../src/errors.js';
 
 const EHLO = '250-test\r\n250 PIPELINING\r\n';
@@ -198,6 +199,24 @@ describe('SMTPConnection pipelined refusal followed by a lost connection', { tim
             assert.deepStrictEqual(err.rejected, ['a@example.com']);
         });
     }
+
+    // gh-1942: SMTPTransport fails the send from the connection 'error' event
+    it('reports refused recipients through a transport when the server closes before answering DATA', async () => {
+        const server = await rawServer({ MAIL: false, RCPT: thenClose('250 2.1.0 OK\r\n550 5.1.1 No such user\r\n'), DATA: false });
+        try {
+            const transport = nodemailer.createTransport({ host: '127.0.0.1', port: server.port, ignoreTLS: true, logger: false });
+            const err: NodemailerError = await transport.sendMail({ from: 'sender@example.com', to: 'a@example.com', text: 'hello' }).then(
+                () => assert.fail('expected the send to fail'),
+                (err: NodemailerError) => err
+            );
+            assert.strictEqual(err.code, 'EENVELOPE');
+            assert.strictEqual(err.command, 'RCPT TO');
+            assert.strictEqual(err.responseCode, 550);
+            assert.deepStrictEqual(err.rejected, ['a@example.com']);
+        } finally {
+            await closeServer(server);
+        }
+    });
 
     it('keeps the connection error while some RCPT TO replies are missing', async () => {
         // the second recipient was never answered, it may have been accepted
