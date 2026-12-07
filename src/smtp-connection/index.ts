@@ -750,7 +750,11 @@ class SMTPConnection extends EventEmitter {
         this._connectCallback = false;
 
         this._onSocketData = chunk => this._onData(chunk);
-        this._onSocketError = error => this._onError(error, 'ESOCKET', false, 'CONN');
+        this._onSocketError = error => {
+            // a reset can arrive together with the last replies, read them first as _onClose() does
+            this._drainResponseQueue();
+            this._onError(error, 'ESOCKET', false, 'CONN');
+        };
         this._onSocketClose = () => this._onClose();
         this._onSocketEnd = () => this._onEnd();
         this._onSocketTimeout = () => this._onTimeout();
@@ -1976,6 +1980,12 @@ class SMTPConnection extends EventEmitter {
 
         const socket = this._socket as net.Socket;
         if (socket.destroyed) {
+            if (this._pendingSend) {
+                // the 'close' or 'error' handler of this socket has yet to run, or is reading the
+                // replies that came with it, and fails the send once they are read. close() would
+                // forget the send and leave it without a callback
+                return;
+            }
             return this.close();
         }
 

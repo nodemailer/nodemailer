@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type net from 'node:net';
 import { closeRawServer as closeServer, createClient, startRawServerAsync, type RawReply, type RawServer, type RawServerScript } from './raw-smtp-server.js';
 import type SMTPConnection from '../../src/smtp-connection/index.js';
 import type { NodemailerError } from '../../src/errors.js';
@@ -250,5 +251,61 @@ describe('SMTPConnection pipelined refusal followed by a lost connection', { tim
         });
         assert.strictEqual(err.code, 'EENVELOPE');
         assert.strictEqual(err.responseCode, 451);
+    });
+
+    // a reset is reported through the socket 'error' event, which also runs before the replies
+    // queued for the next tick
+    for (const [what, replies, command] of [
+        ['refused recipients', '250 2.1.0 OK\r\n451 4.7.1 Try again later\r\n554 5.5.1 No valid recipients\r\n', 'RCPT TO'],
+        ['a refused DATA', '250 2.1.0 OK\r\n250 2.1.5 OK\r\n451 4.3.0 Try again later\r\n', 'DATA']
+    ] as const) {
+        it(`reports ${what} sent in the same chunk as a reset`, async () => {
+            const server = await rawServer({ MAIL: false, RCPT: false, DATA: false });
+            try {
+                const client = await connect(server);
+                client.on('error', () => false);
+                const result = send(client, ['a@example.com']);
+                await new Promise<void>(resolve => server.on('command', line => line === 'DATA' && resolve()));
+                client._onData(Buffer.from(replies));
+                client._onSocketError(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }));
+                const { err } = await result;
+                assert.ok(err);
+                assert.strictEqual(err.code, 'EENVELOPE');
+                assert.strictEqual(err.command, command);
+                assert.strictEqual(err.responseCode, 451);
+            } finally {
+                await closeServer(server);
+            }
+        });
+    }
+
+    it('reports refused recipients when the socket is gone before the dot that ends DATA', async () => {
+        // the queued replies and the 'close' event may run in either order, both leave the dot
+        // with a destroyed socket
+        const server = await rawServer({ MAIL: false, RCPT: false, DATA: false });
+        try {
+            const client = await connect(server);
+            client.on('error', () => false);
+            const result = send(client, ['a@example.com']);
+            await new Promise<void>(resolve => server.on('command', line => line === 'DATA' && resolve()));
+            client._onData(Buffer.from('250 2.1.0 OK\r\n550 5.1.1 No such user\r\n354 go ahead\r\n'));
+            (client._socket as net.Socket).destroy();
+            const { err } = await result;
+            assert.ok(err);
+            assert.strictEqual(err.code, 'EENVELOPE');
+            assert.strictEqual(err.command, 'RCPT TO');
+            assert.strictEqual(err.responseCode, 550);
+        } finally {
+            await closeServer(server);
+        }
+    });
+
+    it('reports refused recipients when the server takes DATA and then closes', async () => {
+        // the client ends the empty data mode with a dot, by then the socket is already gone
+        const err = await sendWith({ MAIL: false, RCPT: false, DATA: thenClose('250 2.1.0 OK\r\n550 5.1.1 No such user\r\n354 go ahead\r\n') });
+        assert.strictEqual(err.code, 'EENVELOPE');
+        assert.strictEqual(err.command, 'RCPT TO');
+        assert.strictEqual(err.responseCode, 550);
+        assert.deepStrictEqual(err.rejected, ['a@example.com']);
     });
 });
