@@ -409,21 +409,17 @@ function nmfetch(url: string, options?: FetchOptions): FetchResponse {
                 return fail(new Error('Unsupported protocol for URL ' + redirectUrl), redirectUrl);
             }
 
-            // Do not forward credentials when the redirect leaves the origin: a different
-            // scheme, host or port is a different security context (an https to http
-            // downgrade would also put them on the wire in cleartext). Strip sensitive
-            // request headers so an attacker who controls the redirect target cannot
-            // harvest them.
+            // Do not forward the caller's headers when the redirect leaves the origin: a
+            // different scheme, host or port is a different security context (an https to
+            // http downgrade would also put them on the wire in cleartext). Any of them may
+            // carry a credential (x-api-key, x-token and the like, not only Authorization),
+            // so none are sent to the redirect target. The defaults are rebuilt for every
+            // request, and cookies come from the jar, which is scoped by domain. Replace the
+            // map rather than deleting from it, it is the caller's own httpHeaders object.
             const crossOrigin =
                 redirectParsed.protocol !== parsed.protocol || redirectParsed.hostname !== parsed.hostname || fetchPort(redirectParsed) !== fetchPort(parsed);
-            if (options.headers && crossOrigin) {
-                const sensitive = ['authorization', 'cookie', 'proxy-authorization'];
-                Object.keys(options.headers).forEach(key => {
-                    // normalized the way the request headers are built above, a padded name is sent too
-                    if (sensitive.includes(key.toLowerCase().trim())) {
-                        delete (options.headers as http.OutgoingHttpHeaders)[key];
-                    }
-                });
+            if (crossOrigin) {
+                options.headers = {};
             }
 
             // this request is done with, release it so its socket and timeout do not

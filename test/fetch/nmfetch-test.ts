@@ -763,7 +763,7 @@ describe('NMFetch Tests', { timeout: 50 * 1000 }, () => {
 });
 
 describe('NMFetch credentials on redirect', { timeout: 10 * 1000 }, () => {
-    const sensitive = ['authorization', 'cookie', 'proxy-authorization'];
+    const sensitive = ['authorization', 'cookie', 'proxy-authorization', 'x-token', 'x-api-key'];
 
     const listen = (handler: http.RequestListener): Promise<http.Server> =>
         new Promise(resolve => {
@@ -825,8 +825,37 @@ describe('NMFetch credentials on redirect', { timeout: 10 * 1000 }, () => {
         }
     });
 
+    it('drops custom credential headers on a redirect to another port of the same host', async () => {
+        const servers = await redirectServers(port => 'http://127.0.0.1:' + port + '/');
+        try {
+            await fetchAll('http://127.0.0.1:' + servers.originPort + '/', { 'X-Token': 'SECRET_TOKEN', ' x-api-key': 'SECRET_KEY' });
+            assert.deepStrictEqual(servers.received, []);
+        } finally {
+            servers.close();
+        }
+    });
+
+    it('keeps custom headers on a same-origin redirect', async () => {
+        const received: string[] = [];
+        const server = await listen((req, res) => {
+            if (req.url === '/start') {
+                res.writeHead(302, { Location: '/target' });
+                return res.end();
+            }
+            received.push(...sensitive.filter(key => key in req.headers));
+            res.end('ok');
+        });
+        try {
+            await fetchAll('http://127.0.0.1:' + portOf(server) + '/start', { 'X-Token': 'SECRET_TOKEN', Authorization: 'Bearer SECRET_TOKEN' });
+            assert.deepStrictEqual(received.sort(), ['authorization', 'x-token']);
+        } finally {
+            server.close();
+        }
+    });
+
     it('does not forward the httpHeaders of an attachment to another host', async () => {
         const servers = await redirectServers(port => 'http://127.0.0.1:' + port + '/');
+        const httpHeaders = { ' Authorization ': 'Bearer SECRET_TOKEN', 'x-token': 'SECRET_TOKEN' };
         try {
             await createTransport({ streamTransport: true, buffer: true }).sendMail({
                 from: 'a@example.com',
@@ -836,11 +865,13 @@ describe('NMFetch credentials on redirect', { timeout: 10 * 1000 }, () => {
                     {
                         filename: 'test.txt',
                         href: 'http://localhost:' + servers.originPort + '/',
-                        httpHeaders: { ' Authorization ': 'Bearer SECRET_TOKEN' }
+                        httpHeaders
                     }
                 ]
             });
             assert.deepStrictEqual(servers.received, []);
+            // the caller's object is left as it was, a resend still carries the headers to the origin
+            assert.deepStrictEqual(httpHeaders, { ' Authorization ': 'Bearer SECRET_TOKEN', 'x-token': 'SECRET_TOKEN' });
         } finally {
             servers.close();
         }
