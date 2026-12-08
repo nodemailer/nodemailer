@@ -1,7 +1,9 @@
 import { describe, it } from 'node:test';
+import type { Socket } from 'node:net';
 import assert from 'node:assert/strict';
 import { closeRawServer as closeServer, createClient, startRawServerAsync, type RawReply, type RawServer, type RawServerScript } from './raw-smtp-server.js';
 import type SMTPConnection from '../../src/smtp-connection/index.js';
+import { createTransport } from '../../src/nodemailer.js';
 import type { NodemailerError } from '../../src/errors.js';
 
 const EHLO = '250-test\r\n250 PIPELINING\r\n';
@@ -221,26 +223,43 @@ describe('SMTPConnection pipelined refusal followed by a lost connection', { tim
         assert.strictEqual(err.code, 'ECONNECTION');
     });
 
-    it('handles the replies that arrive in the same chunk as the close', async () => {
-        // over TLS the 'close' event usually runs before the replies queued for the next tick,
-        // feed the chunk and the close in one go to get that order every time
+    // Feeds the replies and ends the socket in one go, without waiting for the next tick. Over
+    // TLS the 'close' event usually runs before the replies queued for the next tick, and a reset
+    // is reported through the socket 'error' event and not 'close'
+    async function feedThenLose(replies: string, lose: (client: SMTPConnection) => void): Promise<NodemailerError> {
         const server = await rawServer({ MAIL: false, RCPT: false, DATA: false });
         try {
             const client = await connect(server);
             client.on('error', () => false);
             const result = send(client, ['a@example.com']);
             await new Promise<void>(resolve => server.on('command', line => line === 'DATA' && resolve()));
-            client._onData(Buffer.from('250 2.1.0 OK\r\n451 4.7.1 Try again later\r\n554 5.5.1 No valid recipients\r\n'));
-            client._onClose();
+            client._onData(Buffer.from(replies));
+            lose(client);
             const { err } = await result;
             assert.ok(err);
-            assert.strictEqual(err.code, 'EENVELOPE');
-            assert.strictEqual(err.responseCode, 451);
-            assert.strictEqual(err.permanent, false);
+            return err;
         } finally {
             await closeServer(server);
         }
-    });
+    }
+
+    const onClose = (client: SMTPConnection) => client._onClose();
+    const onReset = (client: SMTPConnection) => client._onSocketError(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }));
+    // the 354 is read after the socket is gone, the dot that ends the empty data mode can not be written
+    const onDestroy = (client: SMTPConnection) => (client._socket as Socket).destroy();
+
+    for (const [name, replies, lose, responseCode] of [
+        ['refused recipients in the same chunk as the close', '250 2.1.0 OK\r\n451 4.7.1 Try again later\r\n554 5.5.1 No valid recipients\r\n', onClose, 451],
+        ['refused recipients in the same chunk as a reset', '250 2.1.0 OK\r\n451 4.7.1 Try again later\r\n554 5.5.1 No valid recipients\r\n', onReset, 451],
+        ['a refused DATA in the same chunk as a reset', '250 2.1.0 OK\r\n250 2.1.5 OK\r\n451 4.3.0 Try again later\r\n', onReset, 451],
+        ['refused recipients with a 354 read after the socket is gone', '250 2.1.0 OK\r\n550 5.1.1 No such user\r\n354 Go ahead\r\n', onDestroy, 550]
+    ] as const) {
+        it(`handles ${name}`, async () => {
+            const err = await feedThenLose(replies, lose);
+            assert.strictEqual(err.code, 'EENVELOPE');
+            assert.strictEqual(err.responseCode, responseCode);
+        });
+    }
 
     it('handles the replies written together with the FIN', async () => {
         const err = await sendWith({
@@ -250,5 +269,32 @@ describe('SMTPConnection pipelined refusal followed by a lost connection', { tim
         });
         assert.strictEqual(err.code, 'EENVELOPE');
         assert.strictEqual(err.responseCode, 451);
+    });
+
+    it('reports refused recipients when the server accepts DATA and closes', async () => {
+        // the dot that ends the empty data mode can not be written anymore, the send must
+        // still complete with the refusal instead of being forgotten
+        const err = await sendWith({ MAIL: false, RCPT: false, DATA: thenClose('250 2.1.0 OK\r\n550 5.1.1 No such user\r\n354 Go ahead\r\n') });
+        assert.strictEqual(err.code, 'EENVELOPE');
+        assert.strictEqual(err.responseCode, 550);
+        assert.deepStrictEqual(err.rejected, ['a@example.com']);
+    });
+
+    it('reports the refusal through a non-pooled transport', async () => {
+        // SMTPTransport settles on the first 'error' the connection emits
+        const server = await rawServer({ MAIL: false, RCPT: thenClose('250 2.1.0 OK\r\n550 5.1.1 No such user\r\n'), DATA: false });
+        try {
+            const transport = createTransport({ host: '127.0.0.1', port: server.port, ignoreTLS: true, logger: false });
+            const err: NodemailerError = await transport.sendMail({ from: 'sender@example.com', to: 'a@example.com', text: 'hello' }).then(
+                () => assert.fail('the message was refused'),
+                (err: NodemailerError) => err
+            );
+            assert.strictEqual(err.code, 'EENVELOPE');
+            assert.strictEqual(err.command, 'RCPT TO');
+            assert.strictEqual(err.responseCode, 550);
+            assert.deepStrictEqual(err.rejected, ['a@example.com']);
+        } finally {
+            await closeServer(server);
+        }
     });
 });

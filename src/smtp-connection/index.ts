@@ -750,7 +750,12 @@ class SMTPConnection extends EventEmitter {
         this._connectCallback = false;
 
         this._onSocketData = chunk => this._onData(chunk);
-        this._onSocketError = error => this._onError(error, 'ESOCKET', false, 'CONN');
+        this._onSocketError = error => {
+            // a reset is reported here and not through 'close', the replies that came in before
+            // it may still hold the refusal of a pipelined envelope
+            this._drainResponseQueue();
+            this._onError(error, 'ESOCKET', false, 'CONN');
+        };
         this._onSocketClose = () => this._onClose();
         this._onSocketEnd = () => this._onEnd();
         this._onSocketTimeout = () => this._onTimeout();
@@ -1622,14 +1627,16 @@ class SMTPConnection extends EventEmitter {
             this.logger.error({ tnx: 'smtp', err }, '%s', err.message);
         }
 
-        // close() forgets the send in flight, it is completed with this same error afterwards so
-        // a late message stream error has nothing left to report
+        // A refusal the server already sent is why the message failed, so the 'error' listeners
+        // get it too: SMTPTransport settles the send on the first 'error' it sees. close() forgets
+        // the send in flight, it is completed with the same error afterwards so a late message
+        // stream error has nothing left to report
         const pendingSend = this._pendingSend;
-        const refusal = pendingSend && this._pipelinedRefusal();
-        this.emit('error', err);
+        const failure = (pendingSend && this._pipelinedRefusal()) || err;
+        this.emit('error', failure);
         this.close();
         if (pendingSend) {
-            pendingSend.callback(refusal || err);
+            pendingSend.callback(failure);
         }
     }
 
@@ -1976,6 +1983,10 @@ class SMTPConnection extends EventEmitter {
 
         const socket = this._socket as net.Socket;
         if (socket.destroyed) {
+            if (this._pendingSend) {
+                // close() forgets the send in flight, fail it here so it is not left hanging
+                return this._onError(new Error('Connection closed unexpectedly'), 'ECONNECTION', false, 'CONN');
+            }
             return this.close();
         }
 
