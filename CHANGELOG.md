@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## [10.6.5](https://github.com/nodemailer/nodemailer/compare/v10.6.4...v10.6.5) (2026-12-08)
+
+
+### Bug Fixes
+
+* **fetch:** drop all caller headers on a cross-origin redirect ([8bbc77e](https://github.com/nodemailer/nodemailer/commit/8bbc77ebc60cfac9d8a6f9a23f90f8cba627596b))
+* **fetch:** use the default path for a cookie Path without a leading slash ([ab14d54](https://github.com/nodemailer/nodemailer/commit/ab14d54bca49732a17788b65eb6f5d8ffdcdf8dc))
+* **shared:** percent-decode base64 data URIs ([582f239](https://github.com/nodemailer/nodemailer/commit/582f239c62f7f0e394ce8155562b96183125fabe))
+* **smtp-connection:** report a pipelined refusal in every lost-connection path ([f64937d](https://github.com/nodemailer/nodemailer/commit/f64937d8844cedd9397b24d5bb209bc2b7b803e0)), closes [#1942](https://github.com/nodemailer/nodemailer/issues/1942)
+
 ## [10.6.4](https://github.com/nodemailer/nodemailer/compare/v10.6.3...v10.6.4) (2026-12-06)
 
 
