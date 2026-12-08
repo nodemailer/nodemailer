@@ -656,6 +656,14 @@ describe('Cookie Tests', () => {
             assert.strictEqual(biskviit.get('https://foo.com/'), '');
         });
 
+        it('should use the default path for a Path that does not start with a slash', () => {
+            biskviit.set('a=1; Path=dir', 'https://foo.com/dir/page.html');
+            biskviit.set('b=2; Path=/other; Path=other', 'https://foo.com/dir/page.html');
+            assert.strictEqual(biskviit.cookies[0].path, '/dir');
+            assert.strictEqual(biskviit.cookies[1].path, '/dir');
+            assert.strictEqual(biskviit.get('https://foo.com/dir/next.html'), 'a=1; b=2');
+        });
+
         it('should drop a cookie that is set to an empty value', () => {
             biskviit.set('theme=plain', 'https://foo.com/');
             assert.strictEqual(biskviit.get('https://foo.com/'), 'theme=plain');

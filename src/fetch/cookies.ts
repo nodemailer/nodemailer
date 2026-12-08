@@ -182,7 +182,13 @@ class Cookies {
                     }
 
                     case 'path':
-                        cookie.path = value;
+                        // RFC 6265 5.2.4: a path that does not start with '/' stands for the
+                        // default path, which set() fills in when none is given
+                        if (value.charAt(0) === '/') {
+                            cookie.path = value;
+                        } else {
+                            delete cookie.path;
+                        }
                         break;
 
                     case 'domain':
