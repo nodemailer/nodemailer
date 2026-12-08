@@ -68,6 +68,13 @@
         "requireTLS": true
     },
 
+    "Bulko": {
+        "description": "Bulko SMTP relay",
+        "host": "smtp.bulko.io",
+        "port": 587,
+        "requireTLS": true
+    },
+
     "Coss": {
         "description": "coss.com",
         "host": "smtp.coss.com",
