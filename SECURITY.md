@@ -89,23 +89,13 @@ you can demonstrate an additional, meaningful security boundary crossing:
   request, without explaining how a separate attacker could trigger the issue.
 - Parser quirks, unexpected behavior, and bypasses of internal checks with no
   demonstrated security impact.
-- Speculative findings based only on static analysis or an automated tool's
-  assessment, without a verified reproduction and credible attack scenario.
+- Speculative findings without a verified reproduction and credible attack
+  scenario.
 
 These may still be valid bugs and may be considered through the normal issue
 tracker. Please coordinate before making any potentially exploitable details
 public. Classification as a bug does not guarantee a fix or a particular
 priority.
-
-### Automated and AI-Assisted Reports
-
-Automated analysis and AI tools are welcome as research aids, but the person
-submitting a report is responsible for verifying its claims. **Do not submit
-bulk, unverified, or speculative AI-generated findings.** Test each finding
-against a supported release and establish the actual security impact. Reports
-that do not meet the requirements above may be closed without further
-investigation or individual feedback; they can be resubmitted with stronger
-evidence.
 
 ## Triage and Disclosure
 
