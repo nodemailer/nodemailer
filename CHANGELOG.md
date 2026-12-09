@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## [10.6.6](https://github.com/nodemailer/nodemailer/compare/v10.6.5...v10.6.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* **fetch:** parse cookie Expires with the RFC 6265 date algorithm ([e0241fe](https://github.com/nodemailer/nodemailer/commit/e0241febdc18b2a1dd23eeb3569399e38fb95ca1))
+
 ## [10.6.5](https://github.com/nodemailer/nodemailer/compare/v10.6.4...v10.6.5) (2026-12-08)
 
 
