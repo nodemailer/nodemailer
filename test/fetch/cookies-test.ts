@@ -356,6 +356,43 @@ describe('Cookie Tests', () => {
             });
         });
 
+        it('should read a two-digit year from 00 to 69 as 20xx (RFC 6265 5.1.1)', () => {
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Expires=Thu, 01-Jan-60 00:00:00 GMT').expires, new Date(Date.UTC(2060, 0, 1, 0, 0, 0)));
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Expires=Fri, 31-Dec-49 23:59:59 GMT').expires, new Date(Date.UTC(2049, 11, 31, 23, 59, 59)));
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Expires=Mon, 01-Jan-00 00:00:00 GMT').expires, new Date(Date.UTC(2000, 0, 1, 0, 0, 0)));
+        });
+
+        it('should keep a cookie whose two-digit year is in the future', () => {
+            biskviit.set('theme=plain; Expires=Thu, 01-Jan-60 00:00:00 GMT', 'http://example.com/');
+            assert.strictEqual(biskviit.get('http://example.com/'), 'theme=plain');
+        });
+
+        it('should read a two-digit year from 70 to 99 as 19xx (RFC 6265 5.1.1)', () => {
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Expires=Sunday, 06-Nov-94 08:49:37 GMT').expires, new Date(Date.UTC(1994, 10, 6, 8, 49, 37)));
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Expires=Thu, 01-Jan-70 00:00:00 GMT').expires, new Date(0));
+        });
+
+        it('should parse RFC 1123, RFC 850 and asctime dates as UTC', () => {
+            const expected = new Date(Date.UTC(2094, 10, 6, 8, 49, 37));
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Expires=Sat, 06 Nov 2094 08:49:37 GMT').expires, expected);
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Expires=Saturday, 06-Nov-2094 08:49:37 GMT').expires, expected);
+            // asctime carries no zone, a cookie date is UTC regardless of the local time zone
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Expires=Sat Nov  6 08:49:37 2094').expires, expected);
+        });
+
+        it('should ignore an expires value that is not a valid cookie date', () => {
+            for (const value of [
+                'not a date',
+                'Wed, 13 Jan 2031 GMT', // no time
+                'Wed, 32 Jan 2031 22:23:01 GMT', // day out of range
+                'Wed, 31 Feb 2031 22:23:01 GMT', // day past the end of the month
+                'Wed, 13 Jan 2031 24:00:00 GMT', // hour out of range
+                'Wed, 13 Jan 1600 22:23:01 GMT' // year before 1601
+            ]) {
+                assert.deepStrictEqual(biskviit.parse('theme=plain; Expires=' + value), { name: 'theme', value: 'plain' }, value);
+            }
+        });
+
         it('should skip empty parts', () => {
             assert.deepStrictEqual(biskviit.parse('; theme=plain; ; Path=/;'), {
                 name: 'theme',

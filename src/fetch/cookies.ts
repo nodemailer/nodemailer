@@ -30,6 +30,81 @@ export interface Cookie {
 // the namespace member can not refer to the module level type of the same name directly
 type CookieEntry = Cookie;
 
+// RFC 6265 section 5.1.1: a cookie date is a list of tokens separated by these delimiters
+const DATE_DELIMITERS = /[\x09\x20-\x2F\x3B-\x40\x5B-\x60\x7B-\x7E]+/;
+const TIME_TOKEN = /^(\d{1,2}):(\d{1,2}):(\d{1,2})(?:\D|$)/;
+const DAY_OF_MONTH_TOKEN = /^(\d{1,2})(?:\D|$)/;
+const MONTH_TOKEN = /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i;
+const YEAR_TOKEN = /^(\d{2,4})(?:\D|$)/;
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/**
+ * Parses a cookie date with the algorithm of RFC 6265 section 5.1.1. Unlike `new Date()`,
+ * a two-digit year from 0 to 69 is read as 20xx and a date is always UTC, whether or not
+ * it names a zone. A value the algorithm rejects is ignored, as browsers do, except for the
+ * month-less fallback described below.
+ *
+ * @param value Value of the Expires attribute
+ * @returns The date, or null if the value is not a valid cookie date
+ */
+function parseCookieDate(value: string): Date | null {
+    let time: number[] | null = null;
+    let dayOfMonth: number | null = null;
+    let month: number | null = null;
+    let year: number | null = null;
+
+    for (const token of value.split(DATE_DELIMITERS)) {
+        if (!token) {
+            continue;
+        }
+
+        let match: RegExpExecArray | null;
+
+        if (!time && (match = TIME_TOKEN.exec(token))) {
+            time = [Number(match[1]), Number(match[2]), Number(match[3])];
+        } else if (dayOfMonth === null && (match = DAY_OF_MONTH_TOKEN.exec(token))) {
+            dayOfMonth = Number(match[1]);
+        } else if (month === null && (match = MONTH_TOKEN.exec(token))) {
+            month = MONTHS.indexOf((match[1] as string).toLowerCase());
+        } else if (year === null && (match = YEAR_TOKEN.exec(token))) {
+            year = Number(match[1]);
+        }
+    }
+
+    if (month === null) {
+        // Not a cookie date at all. Earlier versions read Expires with `new Date()`, which also
+        // accepts numeric forms such as '1999-01-01 01:01:01 GMT', so keep reading those the
+        // same way for backwards compatibility. A value that names a month is always held to
+        // the RFC rules below and never falls back.
+        const fallback = new Date(value);
+        return isNaN(fallback.getTime()) ? null : fallback;
+    }
+
+    if (!time || dayOfMonth === null || year === null) {
+        return null;
+    }
+
+    if (year >= 70 && year <= 99) {
+        year += 1900;
+    } else if (year >= 0 && year <= 69) {
+        year += 2000;
+    }
+
+    const [hours, minutes, seconds] = time as [number, number, number];
+    if (dayOfMonth < 1 || dayOfMonth > 31 || year < 1601 || hours > 23 || minutes > 59 || seconds > 59) {
+        return null;
+    }
+
+    const date = new Date(Date.UTC(year, month, dayOfMonth, hours, minutes, seconds));
+
+    // a day past the end of its month (31 Feb) would roll over into the next one
+    if (date.getUTCDate() !== dayOfMonth) {
+        return null;
+    }
+
+    return date;
+}
+
 /**
  * Creates a biskviit cookie jar for managing cookie values in memory
  *
@@ -172,9 +247,9 @@ class Cookies {
 
                 switch (name.toLowerCase()) {
                     case 'expires': {
-                        const expires = new Date(value);
+                        const expires = parseCookieDate(value);
                         // ignore date if can not parse it
-                        if (expires.toString() !== 'Invalid Date' && !hasMaxAge) {
+                        if (expires && !hasMaxAge) {
                             // Max-Age has precedence when both attributes are present (RFC 6265 5.3)
                             cookie.expires = expires;
                         }
