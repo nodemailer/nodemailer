@@ -356,6 +356,15 @@ describe('Cookie Tests', () => {
             });
         });
 
+        it('should read a two-digit expires year below 70 as 20xx (RFC 6265 section 5.1.1)', () => {
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Expires=Thu, 01-Jan-60 00:00:00 GMT').expires, new Date(Date.UTC(2060, 0, 1)));
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Expires=Sun, 06-Nov-94 08:49:37 GMT').expires, new Date(Date.UTC(1994, 10, 6, 8, 49, 37)));
+        });
+
+        it('should read an expires date without a time zone as UTC (RFC 6265 section 5.1.1)', () => {
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Expires=Sun Nov  6 08:49:37 2094').expires, new Date(Date.UTC(2094, 10, 6, 8, 49, 37)));
+        });
+
         it('should skip empty parts', () => {
             assert.deepStrictEqual(biskviit.parse('; theme=plain; ; Path=/;'), {
                 name: 'theme',

@@ -6,6 +6,54 @@ import * as urllib from '../shared/url.js';
 
 const SESSION_TIMEOUT = 1800; // 30 min
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/**
+ * Parses an Expires value with the cookie-date algorithm of RFC 6265 section 5.1.1. Unlike
+ * `new Date()`, it reads the date as UTC and a two-digit year below 70 as 20xx
+ *
+ * @param value Expires attribute value
+ * @returns The date, or null if it can not be parsed
+ */
+function parseCookieDate(value: string): Date | null {
+    let time: number[] | undefined;
+    let day: number | undefined;
+    let month: number | undefined;
+    let year: number | undefined;
+
+    for (const token of value.split(/[\x09\x20-\x2f\x3b-\x40\x5b-\x60\x7b-\x7e]+/)) {
+        let match: RegExpExecArray | null;
+        if (time === undefined && (match = /^(\d{1,2}):(\d{1,2}):(\d{1,2})(?:\D|$)/.exec(token))) {
+            time = [Number(match[1]), Number(match[2]), Number(match[3])];
+        } else if (day === undefined && (match = /^(\d{1,2})(?:\D|$)/.exec(token))) {
+            day = Number(match[1]);
+        } else if (month === undefined && MONTHS.includes(token.slice(0, 3).toLowerCase())) {
+            month = MONTHS.indexOf(token.slice(0, 3).toLowerCase());
+        } else if (year === undefined && (match = /^(\d{2,4})(?:\D|$)/.exec(token))) {
+            year = Number(match[1]);
+        }
+    }
+
+    if (time === undefined || day === undefined || month === undefined || year === undefined) {
+        return null;
+    }
+
+    if (year >= 70 && year <= 99) {
+        year += 1900;
+    } else if (year <= 69) {
+        year += 2000;
+    }
+
+    const [hours, minutes, seconds] = time as [number, number, number];
+    if (day < 1 || day > 31 || year < 1601 || hours > 23 || minutes > 59 || seconds > 59) {
+        return null;
+    }
+
+    const date = new Date(Date.UTC(year, month, day, hours, minutes, seconds));
+    // a day the month does not have, like 31 February, would roll over into the next month
+    return date.getUTCDate() === day ? date : null;
+}
+
 /**
  * Options for the Cookies jar
  */
@@ -172,7 +220,8 @@ class Cookies {
 
                 switch (name.toLowerCase()) {
                     case 'expires': {
-                        const expires = new Date(value);
+                        // formats the cookie-date algorithm rejects, like ISO 8601, are still read as before
+                        const expires = parseCookieDate(value) || new Date(value);
                         // ignore date if can not parse it
                         if (expires.toString() !== 'Invalid Date' && !hasMaxAge) {
                             // Max-Age has precedence when both attributes are present (RFC 6265 5.3)
