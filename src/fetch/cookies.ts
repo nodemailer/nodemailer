@@ -163,8 +163,20 @@ class Cookies {
             cookie.expires = new Date(Date.now() + (Number(this.options.sessionTimeout || SESSION_TIMEOUT) || SESSION_TIMEOUT) * 1000);
         }
 
-        // a non-secure url can not set a Secure cookie, nor overwrite or delete one (RFC 6265bis section 5.7)
-        if (urlparts.protocol !== 'https:' && (cookie.secure || this.cookies.some(stored => stored.secure && this.compare(stored, cookie)))) {
+        // a non-secure url can not set a Secure cookie, nor overwrite or delete one (RFC 6265bis section 5.7).
+        // The leading dot of a stored domain only marks a cookie that was set with a Domain
+        // attribute, it is not part of the domain itself, so it is left out of this comparison:
+        // otherwise a plain http response could shadow a Secure cookie by adding or dropping
+        // the Domain attribute and end up with a second cookie of the same name, domain and path
+        const cookieDomain = (cookie.domain || '').replace(/^\./, '');
+        if (
+            urlparts.protocol !== 'https:' &&
+            (cookie.secure ||
+                this.cookies.some(
+                    stored =>
+                        stored.secure && stored.name === cookie.name && stored.path === cookie.path && (stored.domain || '').replace(/^\./, '') === cookieDomain
+                ))
+        ) {
             return false;
         }
 
