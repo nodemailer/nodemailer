@@ -737,5 +737,32 @@ describe('Cookie Tests', () => {
             assert.strictEqual(biskviit.set('sid=evil; Path=/; Secure', 'http://foo.com/'), false);
             assert.strictEqual(biskviit.get('https://foo.com/'), 'sid=old');
         });
+
+        it('should not let a non-secure url shadow a Secure cookie by dropping the Domain attribute', () => {
+            biskviit.set('sid=old; Domain=foo.com; Path=/; Secure', 'https://foo.com/');
+
+            // the stored domain is '.foo.com' and the new one is 'foo.com', but both name the
+            // same domain, so this must not leave a second sid cookie next to the Secure one
+            assert.strictEqual(biskviit.set('sid=evil; Path=/', 'http://foo.com/'), false);
+            assert.strictEqual(biskviit.cookies.length, 1);
+            assert.strictEqual(biskviit.get('https://foo.com/'), 'sid=old');
+        });
+
+        it('should not let a non-secure url shadow a Secure cookie by adding a Domain attribute', () => {
+            biskviit.set('sid=old; Path=/; Secure', 'https://foo.com/');
+
+            assert.strictEqual(biskviit.set('sid=evil; Domain=foo.com; Path=/', 'http://foo.com/'), false);
+            assert.strictEqual(biskviit.cookies.length, 1);
+            assert.strictEqual(biskviit.get('https://foo.com/'), 'sid=old');
+        });
+
+        it('should still let a secure url keep a host-only and a Domain cookie of the same name', () => {
+            biskviit.set('sid=host; Path=/; Secure', 'https://foo.com/');
+            biskviit.set('sid=domain; Domain=foo.com; Path=/; Secure', 'https://foo.com/');
+
+            assert.strictEqual(biskviit.cookies.length, 2);
+            assert.strictEqual(biskviit.get('https://foo.com/'), 'sid=host; sid=domain');
+            assert.strictEqual(biskviit.get('https://www.foo.com/'), 'sid=domain');
+        });
     });
 });
