@@ -163,8 +163,8 @@ class Cookies {
             cookie.expires = new Date(Date.now() + (Number(this.options.sessionTimeout || SESSION_TIMEOUT) || SESSION_TIMEOUT) * 1000);
         }
 
-        // a non-secure url can not set a Secure cookie, nor overwrite or delete one (RFC 6265bis section 5.7)
-        if (urlparts.protocol !== 'https:' && (cookie.secure || this.cookies.some(stored => stored.secure && this.compare(stored, cookie)))) {
+        // a non-secure url can not set a Secure cookie, nor overwrite, delete or shadow one (RFC 6265bis section 5.7)
+        if (urlparts.protocol !== 'https:' && (cookie.secure || this.cookies.some(stored => stored.secure && this.shadows(cookie, stored)))) {
             return false;
         }
 
@@ -373,6 +373,37 @@ class Cookies {
      */
     compare(a: Cookie, b: Cookie): boolean {
         return a.name === b.name && a.path === b.path && a.domain === b.domain;
+    }
+
+    /**
+     * Checks if a cookie a non-secure url sets would stand in for a stored one, which is what
+     * RFC 6265bis section 5.7 refuses when the stored cookie is Secure: the same name, either
+     * domain domain-matching the other, and the new path path-matching the stored one. Comparing
+     * as the same cookie was not enough. A cookie set with a Domain attribute is stored with a
+     * leading dot and a host-only one without, so adding or dropping the attribute, or naming a
+     * subdomain or a deeper path, left a second cookie of that name next to the Secure one, and
+     * both went out on the next https request
+     *
+     * @param cookie Cookie being set
+     * @param stored Cookie in the jar
+     * @returns True, if the new cookie would shadow the stored one
+     */
+    shadows(cookie: Cookie, stored: Cookie): boolean {
+        if (cookie.name !== stored.name) {
+            return false;
+        }
+
+        // the leading dot only records how a cookie was set, it is not part of the domain
+        const a = (cookie.domain || '').replace(/^\./, '');
+        const b = (stored.domain || '').replace(/^\./, '');
+        if (a !== b && !a.endsWith('.' + b) && !b.endsWith('.' + a)) {
+            return false;
+        }
+
+        // path-match (RFC 6265 section 5.1.4) of the new path against the stored one
+        const path = cookie.path || '/';
+        const storedPath = stored.path || '/';
+        return path === storedPath || (path.startsWith(storedPath) && (storedPath.endsWith('/') || path.charAt(storedPath.length) === '/'));
     }
 
     /**
