@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## [10.6.7](https://github.com/nodemailer/nodemailer/compare/v10.6.6...v10.6.7) (2026-12-13)
+
+
+### Bug Fixes
+
+* **addressparser:** name no mailbox where readers disagree on the domain or the local part ([37a4601](https://github.com/nodemailer/nodemailer/commit/37a4601c6036a43269333aac27e34760e7b7a97b))
+* **fetch:** do not let a non-secure url shadow a Secure cookie ([90835c6](https://github.com/nodemailer/nodemailer/commit/90835c63e68efc6aa0344e0ab4a087fd7434a322))
+* **types:** let a transport report success with undefined ([6f784cb](https://github.com/nodemailer/nodemailer/commit/6f784cbd78ebead5330b3d515617d548ff3b5070)), closes [#1949](https://github.com/nodemailer/nodemailer/issues/1949)
+
 ## [10.6.6](https://github.com/nodemailer/nodemailer/compare/v10.6.5...v10.6.6) (2026-12-09)
 
 
