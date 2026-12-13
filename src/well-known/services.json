@@ -460,6 +460,13 @@
         "secure": true
     },
 
+    "Sequenzy": {
+        "description": "Sequenzy",
+        "host": "smtp.sequenzy.com",
+        "port": 465,
+        "secure": true
+    },
+
     "SES": {
         "description": "AWS SES US East (N. Virginia)",
         "host": "email-smtp.us-east-1.amazonaws.com",
