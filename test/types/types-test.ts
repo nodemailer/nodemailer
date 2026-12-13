@@ -85,6 +85,22 @@ describe('Type surface', () => {
         assert.strictEqual(result.custom, true);
     });
 
+    it('accepts undefined as the transport callback error', async () => {
+        const transport: Transport = {
+            name: 'undefined-error',
+            version: '1.0.0',
+            send(mail, callback) {
+                callback(undefined, {
+                    envelope: mail.message.getEnvelope(),
+                    messageId: '<undefined-error@example.com>'
+                });
+            }
+        };
+        const transporter = nodemailer.createTransport(transport);
+        const info = await transporter.sendMail({ from: 'sender@example.com', to: 'recipient@example.com', text: 'hello' });
+        assert.strictEqual(info.messageId, '<undefined-error@example.com>');
+    });
+
     it('inherits NodemailerError code from ErrnoException', () => {
         // a redeclared code breaks either @types/node 26 (`code?: string`) or
         // older versions that accept an explicit undefined, so it must follow the base

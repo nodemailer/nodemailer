@@ -52,6 +52,17 @@ interface PluginInfo extends SentMessageInfo {
 declare const plugin: Transport<PluginInfo>;
 const external: Transporter = createTransport(plugin);
 
+// the runtime treats a falsy error argument as success, so a transport that reports it
+// with undefined must type-check against the shipped declarations
+const undefinedErrorTransport: Transport = {
+    name: 'undefined-error',
+    version: '1.0.0',
+    send(mail, callback) {
+        callback(undefined, { envelope: mail.message.getEnvelope(), messageId: '<undefined-error@example.com>' });
+    }
+};
+void createTransport(undefinedErrorTransport);
+
 export async function send(): Promise<void> {
     // every transport result, held by the base result type
     const smtp: SentMessageInfo = await createTransport({ host: 'localhost', port: 587 }).sendMail(message);

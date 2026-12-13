@@ -162,4 +162,4 @@ export type Callback<T> = (err: NodemailerError | null, result: T) => void;
  * Callback as the library calls it on its error paths: with an error alone, or with null and
  * the result. The public signatures use Callback, internally the error paths cast to this
  */
-export type ResultCallback<T> = (err: NodemailerError | null, result?: T) => void;
+export type ResultCallback<T> = (err: NodemailerError | null | undefined, result?: T) => void;

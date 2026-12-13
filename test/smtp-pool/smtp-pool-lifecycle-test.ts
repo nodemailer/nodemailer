@@ -496,7 +496,7 @@ describe('SMTP pool lifecycle', { timeout: 20000 }, () => {
             try {
                 const failed = new Promise<Error | null>(resolve => {
                     pool.send(mockMail(envelope), err => {
-                        resolve(err);
+                        resolve(err ?? null);
                         throw new Error('boom');
                     });
                 });
@@ -522,7 +522,7 @@ describe('SMTP pool lifecycle', { timeout: 20000 }, () => {
             const pool = new SMTPPool({ host: '127.0.0.1', port: 1, logger: false });
             const first = new Promise<Error | null>(resolve => {
                 pool.send(mockMail(envelope), err => {
-                    resolve(err);
+                    resolve(err ?? null);
                     throw new Error('boom');
                 });
             });

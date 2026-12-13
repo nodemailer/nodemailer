@@ -256,7 +256,7 @@ export function oauthServerOptions(x2server: OAuthServer, attempts: string[]): {
 }
 
 export interface SendOutcome {
-    err: NodemailerError | null;
+    err: NodemailerError | null | undefined;
     info?: SMTPSentMessageInfo | undefined;
 }
 
