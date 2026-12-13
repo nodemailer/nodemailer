@@ -154,11 +154,11 @@
     },
     "homepage": "https://nodemailer.com/",
     "devDependencies": {
-        "@aws-sdk/client-sesv2": "3.1187.0",
+        "@aws-sdk/client-sesv2": "3.1189.0",
         "@types/node": "20.19.43",
         "bunyan": "1.8.15",
         "c8": "12.0.0",
-        "eslint": "10.16.0",
+        "eslint": "10.17.0",
         "eslint-config-prettier": "10.2.0",
         "globals": "17.15.0",
         "libbase64": "1.4.1",
@@ -169,7 +169,7 @@
         "proxy": "1.0.2",
         "proxy-test-server": "1.0.0",
         "smtp-server": "3.21.11",
-        "tsx": "4.23.15",
+        "tsx": "4.23.16",
         "typescript": "6.0.3",
         "typescript-eslint": "8.75.0"
     },
