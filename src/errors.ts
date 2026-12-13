@@ -163,3 +163,12 @@ export type Callback<T> = (err: NodemailerError | null, result: T) => void;
  * the result. The public signatures use Callback, internally the error paths cast to this
  */
 export type ResultCallback<T> = (err: NodemailerError | null, result?: T) => void;
+
+/**
+ * The callback Nodemailer hands to a transport's send(), which the transport calls when it is
+ * done. Any falsy error means success, so a transport may report it with undefined as well as
+ * with null (#1949). Only this callback takes undefined: a callback the caller hands to
+ * Nodemailer keeps the narrower ResultCallback or Callback, so one typed
+ * `(err: Error | null) => void` still compiles.
+ */
+export type TransportCallback<T> = (err: NodemailerError | null | undefined, result?: T) => void;

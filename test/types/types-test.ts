@@ -85,6 +85,26 @@ describe('Type surface', () => {
         assert.strictEqual(result.custom, true);
     });
 
+    it('lets a custom transport report success with undefined (#1949)', async () => {
+        const transport: Transport = {
+            name: 'no-null',
+            version: '1.0.0',
+            send(mail, callback) {
+                // no null in sight, for projects linting with unicorn/no-null
+                callback(undefined, { envelope: mail.message.getEnvelope(), messageId: mail.message.messageId() });
+            }
+        };
+        const info = await nodemailer.createTransport(transport).sendMail({ from: 'sender@example.com', to: 'recipient@example.com', text: 'hello' });
+        assert.ok(info.messageId);
+
+        // and a callback handed to sendMail keeps its narrower error type
+        await new Promise<void>((resolve, reject) => {
+            nodemailer
+                .createTransport(transport)
+                .sendMail({ from: 'sender@example.com', to: 'recipient@example.com', text: 'hello' }, (err: Error | null) => (err ? reject(err) : resolve()));
+        });
+    });
+
     it('inherits NodemailerError code from ErrnoException', () => {
         // a redeclared code breaks either @types/node 26 (`code?: string`) or
         // older versions that accept an explicit undefined, so it must follow the base

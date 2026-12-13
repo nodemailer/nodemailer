@@ -52,6 +52,20 @@ interface PluginInfo extends SentMessageInfo {
 declare const plugin: Transport<PluginInfo>;
 const external: Transporter = createTransport(plugin);
 
+// a transport may report success with undefined, and a callback typed with a narrower error
+// can still be handed to a transport, as a pool consumer does (#1949)
+const noNull: Transport = {
+    name: 'no-null',
+    version: '1.0.0',
+    send(mail, callback) {
+        callback(undefined, { envelope: mail.message.getEnvelope(), messageId: '<no-null@example.com>' });
+    }
+};
+void createTransport(noNull);
+export function narrowCallback(transport: Transport, mail: Parameters<Transport['send']>[0]): void {
+    transport.send(mail, (err: Error | null | undefined) => void err);
+}
+
 export async function send(): Promise<void> {
     // every transport result, held by the base result type
     const smtp: SentMessageInfo = await createTransport({ host: 'localhost', port: 587 }).sendMail(message);

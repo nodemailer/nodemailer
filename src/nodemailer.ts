@@ -302,7 +302,7 @@ export default nodemailer;
 
 export type { Mail, MailDefaults, SentMessageInfo, Transport, TransportOptions };
 export type { SendMailOptions, Transporter } from './mailer/index.js';
-export type { NodemailerError, ErrorCode } from './errors.js';
+export type { NodemailerError, ErrorCode, TransportCallback } from './errors.js';
 export type { MailMessage, MailMessageData, PluginFunction, VerifyCallback } from './mailer/index.js';
 export type {
     MailComposerOptions,

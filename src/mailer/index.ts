@@ -22,7 +22,7 @@ import type {
     MailComposerOtp,
     MailComposerTextEncoding
 } from '../mail-composer/index.js';
-import type { Callback, NodemailerError, ResultCallback } from '../errors.js';
+import type { Callback, NodemailerError, ResultCallback, TransportCallback } from '../errors.js';
 import type { ParsedUrl } from '../shared/url.js';
 import type { MimeNodeAddress, MimeNodeEnvelope, MimeNodeEnvelopeInput, MimeNodeHeaders, MimeNodeOptions } from '../mime-node/index.js';
 import type { XOAuth2ProvisionCallback } from '../xoauth2/index.js';
@@ -167,7 +167,7 @@ export interface Transport<T = SentMessageInfo, D extends TransportOptions = Tra
     /** Transport version, used for logging */
     version: string;
     /** Hands a message to the transport, the callback receives the transport result */
-    send(mail: MailMessage<T>, callback: ResultCallback<T>): void;
+    send(mail: MailMessage<T>, callback: TransportCallback<T>): void;
     /** Checks the configuration, the SMTP transports connect and authenticate for it */
     verify?(...args: any[]): any;
     /** Closes the transport */
@@ -559,19 +559,19 @@ class Mail<out T = SentMessageInfo, out D extends TransportOptions = TransportOp
 
                 // The transport takes ownership of cancellation from here, including queued work.
                 removeAbortListener();
-                this.transporter.send(mail, (...args) => {
-                    if (args[0]) {
+                this.transporter.send(mail, (err, info) => {
+                    if (err) {
                         this.logger.error(
                             {
-                                err: args[0],
+                                err,
                                 tnx: 'transport',
                                 action: 'send'
                             },
                             'Send Error: %s',
-                            args[0].message
+                            err.message
                         );
                     }
-                    finish(...args);
+                    finish(err || null, info);
                 });
             });
         });
