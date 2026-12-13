@@ -3242,12 +3242,30 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             }
         });
 
-        it('should deliver to the first of several addr-specs in the display text', () => {
-            for (const recipient of ['user@good.com (x) evil@evil.com', '"user"@good.com (x) evil@evil.com']) {
+        // two domains in one entry name no recipient: delivering to the first while the second
+        // sat in the display name let a validator reading the last '@' approve the wrong one
+        // (GHSA-2rr7-3r8j-j22f)
+        it('should deliver to none of several addr-specs in the display text', () => {
+            for (const recipient of [
+                'user@good.com (x) evil@evil.com',
+                '"user"@good.com (x) evil@evil.com',
+                'user@evil.com\u00a0@company.com',
+                'user@evil.com @company.com',
+                'Name <user@evil.com> @company.com'
+            ]) {
                 const mb = new MimeNode('text/plain');
                 mb.setHeader('To', recipient);
 
-                assert.deepStrictEqual(mb.getEnvelope().to, ['user@good.com'], recipient);
+                assert.deepStrictEqual(mb.getEnvelope().to, [], recipient);
+            }
+        });
+
+        it('should deliver to the dotted local part RFC-lenient parsers read (GHSA-7j7x-qp4q-rwj3)', () => {
+            for (const recipient of ['victim . attacker@corp.example', 'victim(x).attacker@corp.example', 'Name <victim . attacker@corp.example>']) {
+                const mb = new MimeNode('text/plain');
+                mb.setHeader('To', recipient);
+
+                assert.deepStrictEqual(mb.getEnvelope().to, ['victim.attacker@corp.example'], recipient);
             }
         });
 

@@ -724,23 +724,25 @@ describe('#addressparser', () => {
             let input = 'user@example.com\t\tother@example.com';
             let result = addressparser(input);
             assert.strictEqual(result.length, 1);
-            // Tabs are treated as whitespace, should extract first email
-            assert.strictEqual(result[0].address, 'user@example.com');
+            // Two mailboxes with no ',' between them name neither: delivering to the first while
+            // the second sits in the display name is what GHSA-2rr7-3r8j-j22f exploits
+            assert.strictEqual(result[0].address, '');
         });
 
         it('should handle newlines in input', () => {
             let input = 'user@example.com\nother@example.com';
             let result = addressparser(input);
             assert.strictEqual(result.length, 1);
-            // Newlines converted to spaces
-            assert.strictEqual(result[0].address, 'user@example.com');
+            // Newlines converted to spaces, and two mailboxes in one entry name neither
+            assert.strictEqual(result[0].address, '');
+            assert.strictEqual(result[0].name, 'user@example.com other@example.com');
         });
 
         it('should handle CRLF line endings', () => {
             let input = 'user@example.com\r\nother@example.com';
             let result = addressparser(input);
             assert.strictEqual(result.length, 1);
-            assert.strictEqual(result[0].address, 'user@example.com');
+            assert.strictEqual(result[0].address, '');
         });
     });
 
@@ -976,12 +978,14 @@ describe('#addressparser', () => {
             assert.deepStrictEqual(addressparser(input), expected);
         });
 
-        it('should take the first addr-spec when the wreckage holds several', () => {
+        // A second mailbox in the wreckage is a second domain the entry could be read as, so the
+        // entry names neither (GHSA-2rr7-3r8j-j22f); the same mailbox written twice is still one
+        it('should name no mailbox when the wreckage holds several', () => {
             let input = '<first@example.com second@example.net>';
             let expected = [
                 {
-                    address: 'first@example.com',
-                    name: 'second@example.net'
+                    address: '',
+                    name: '<first@example.com second@example.net>'
                 }
             ];
             assert.deepStrictEqual(addressparser(input), expected);
@@ -1582,7 +1586,8 @@ describe('#addressparser', () => {
         // would stop an address being read out of that text, and the domain would then be
         // taken from the last '@' in the whole run rather than from the mailbox sitting in it
         it('should not treat text collected before an empty quoted string as quoted', () => {
-            assert.deepStrictEqual(addressparser('a@b.com ""@good-corp.com evil@evil.com'), [{ address: 'a@b.com@good-corp.com', name: 'evil@evil.com' }]);
+            // the mailbox and the one after it are two domains, so the entry names neither
+            assert.deepStrictEqual(addressparser('a@b.com ""@good-corp.com evil@evil.com'), [{ address: '', name: 'a@b.com ""@good-corp.com evil@evil.com' }]);
             assert.strictEqual(addressparser('a""@example.com')[0].address, 'a@example.com');
             assert.deepStrictEqual(addressparser('""x@[1.2.3.4] junk'), [{ address: 'x@[1.2.3.4]', name: 'junk' }]);
         });
@@ -1742,7 +1747,8 @@ describe('#addressparser', () => {
                 { name: 'G', group: [{ address: 'a@[x', name: '' }] },
                 { address: '', name: 'y]' }
             ]);
-            assert.deepStrictEqual(addressparser('<a@[x, c@d.com>'), [{ address: 'a@[x,', name: 'c@d.com>' }]);
+            // and a mailbox in the wreckage it leaves means the entry names none
+            assert.deepStrictEqual(addressparser('<a@[x, c@d.com>'), [{ address: '', name: '<a@[x, c@d.com>' }]);
         });
 
         for (const [label, build] of [
@@ -1788,8 +1794,12 @@ describe('#addressparser', () => {
             ]);
         });
 
+        // the comment runs to the end, so the end of the string, which a validator reading the
+        // last '@' or a suffix takes for the domain, is c@d.com while the mailbox is at b.com:
+        // such an entry names no mailbox (GHSA-2rr7-3r8j-j22f)
         it('should read an unclosed nested comment to the end of the value', () => {
-            assert.deepStrictEqual(addressparser('a@b.com (x(y), c@d.com'), [{ address: 'a@b.com', name: 'x(y), c@d.com' }]);
+            assert.deepStrictEqual(addressparser('a@b.com (x(y), c@d.com'), [{ address: '', name: 'a@b.com (x(y), c@d.com' }]);
+            assert.deepStrictEqual(addressparser('a@b.com (x(y), c'), [{ address: 'a@b.com', name: 'x(y), c' }]);
         });
 
         for (const [label, build] of [
@@ -1897,15 +1907,19 @@ describe('#addressparser', () => {
             }
         });
 
+        // Comments glued between two atoms of a local part leave readers split between ab@c.com
+        // and b@c.com, so that names no mailbox (GHSA-7j7x-qp4q-rwj3). In a domain the atoms
+        // stay apart
         it('should still part two atoms a comment sits between', () => {
-            assert.deepStrictEqual(addressparser('<a(x)(y)b@c.com>'), [{ address: 'b@c.com', name: 'a' }]);
+            assert.deepStrictEqual(addressparser('<a(x)(y)b@c.com>'), [{ address: '', name: '<a(x)(y)b@c.com>' }]);
             assert.deepStrictEqual(addressparser('user@good.com(x)evil.com'), [{ address: 'user@good.com', name: 'evil.com' }]);
         });
 
-        // with two '@' it is not clear which one the whitespace belongs to, so the first run
-        // that reads as an addr-spec still wins
+        // with two '@' it is not clear which one the whitespace belongs to: the first run that
+        // reads as an addr-spec went to evil.com while a validator reading the last '@' saw
+        // good.com (GHSA-2rr7-3r8j-j22f), so the entry names no mailbox
         it('should leave whitespace beside one of several "@" alone', () => {
-            assert.deepStrictEqual(addressparser('<x@evil.com @good.com>'), [{ address: 'x@evil.com', name: '@good.com' }]);
+            assert.deepStrictEqual(addressparser('<x@evil.com @good.com>'), [{ address: '', name: '<x@evil.com @good.com>' }]);
             assert.deepStrictEqual(addressparser('<"a" @b.com @c.com>'), [{ address: '"a" @b.com @c.com', name: '' }]);
         });
 
@@ -1964,13 +1978,15 @@ describe('#addressparser', () => {
         });
 
         // A comment-joined run that took in a second '@' split at the last one, so the
-        // address went to the domain behind it while an RFC 5322 parser read the first
+        // address went to the domain behind it while an RFC 5322 parser read the first. Not
+        // joining sent it to the first while a validator reading the last '@' saw the second
+        // (GHSA-2rr7-3r8j-j22f), so the entry names no mailbox at all
         it('should not join a second "@" across a comment', () => {
             for (const [input, expected] of [
-                ['user@company(x).com@attacker.net', [{ address: 'user@company', name: '.com@attacker.net' }]],
-                ['"user"@company(x).com@attacker.net', [{ address: 'user@company', name: '.com@attacker.net' }]],
-                ['user@company(x).com(y)@attacker.net', [{ address: 'user@company.com', name: '@attacker.net' }]],
-                ['user@company.com(y)@attacker.net', [{ address: 'user@company.com', name: '@attacker.net' }]]
+                ['user@company(x).com@attacker.net', [{ address: '', name: 'user@company(x).com@attacker.net' }]],
+                ['"user"@company(x).com@attacker.net', [{ address: '', name: '"user"@company(x).com@attacker.net' }]],
+                ['user@company(x).com(y)@attacker.net', [{ address: '', name: 'user@company(x).com(y)@attacker.net' }]],
+                ['user@company.com(y)@attacker.net', [{ address: '', name: 'user@company.com(y)@attacker.net' }]]
             ] as [string, any][]) {
                 assert.deepStrictEqual(addressparser(input), expected, input);
             }
@@ -2000,7 +2016,8 @@ describe('#addressparser', () => {
             for (const [input, expected] of [
                 ['john@example.com John', [{ address: 'john@example.com', name: 'John' }]],
                 ['john@example.com .', [{ address: 'john@example.com', name: '.' }]],
-                ['a@b.c d@e.f', [{ address: 'a@b.c', name: 'd@e.f' }]],
+                // a second mailbox after the whitespace is a second domain, see GHSA-2rr7-3r8j-j22f
+                ['a@b.c d@e.f', [{ address: '', name: 'a@b.c d@e.f' }]],
                 ['user@good.com(x)evil.com', [{ address: 'user@good.com', name: 'evil.com' }]],
                 ['<a@b . >', [{ address: 'a@b', name: '.' }]],
                 ['<a@b . : c>', [{ address: 'a@b', name: '. : c' }]]
@@ -2077,18 +2094,20 @@ describe('#addressparser', () => {
         });
     });
 
-    // A conformant parser reading as far as it can names the first addr-spec. The free text
-    // tiers took the last one, so a comment that parted two of them picked the second, while
-    // the same two in one run picked the first
+    // A conformant parser reading as far as it can names the first addr-spec, and the free
+    // text tiers once took the last one. Either way the other one sat in the display name, so
+    // a validator reading the last '@' or the end of the string approved one domain while the
+    // mail went to another (GHSA-2rr7-3r8j-j22f). Several addr-specs name no mailbox at all,
+    // whatever parts them
     describe('Several addr-specs in the display text', () => {
-        it('should take the first one, whatever parts them', () => {
+        it('should name no mailbox, whatever parts them', () => {
             for (const [input, expected] of [
-                ['user@good.com (x) evil@evil.com', [{ address: 'user@good.com', name: 'evil@evil.com' }]],
-                ['user@good.com (x) evil @ evil.com', [{ address: 'user@good.com', name: 'evil @ evil.com' }]],
-                ['a@b.com c@d.com', [{ address: 'a@b.com', name: 'c@d.com' }]],
-                ['"user"@good.com (x) evil@evil.com', [{ address: 'user@good.com', name: 'evil@evil.com' }]],
-                ['"user@evil.com"@good.com (x) a@b.com', [{ address: '"user@evil.com"@good.com', name: 'a@b.com' }]],
-                ['""@good.com (x) evil@evil.com', [{ address: '""@good.com', name: 'evil@evil.com' }]],
+                ['user@good.com (x) evil@evil.com', [{ address: '', name: 'user@good.com (x) evil@evil.com' }]],
+                ['user@good.com (x) evil @ evil.com', [{ address: '', name: 'user@good.com (x) evil @ evil.com' }]],
+                ['a@b.com c@d.com', [{ address: '', name: 'a@b.com c@d.com' }]],
+                ['"user"@good.com (x) evil@evil.com', [{ address: '', name: '"user"@good.com (x) evil@evil.com' }]],
+                ['"user@evil.com"@good.com (x) a@b.com', [{ address: '', name: '"user@evil.com"@good.com (x) a@b.com' }]],
+                ['""@good.com (x) evil@evil.com', [{ address: '', name: '""@good.com (x) evil@evil.com' }]],
                 ['Name (x) a@b.com', [{ address: 'a@b.com', name: 'Name' }]]
             ] as [string, any][]) {
                 assert.deepStrictEqual(addressparser(input), expected, input);
@@ -2160,6 +2179,149 @@ describe('#addressparser', () => {
         // the envelope never holds an address the group syntax hid
         it('should read an angle-addr followed by a group as the group alone', () => {
             assert.deepStrictEqual(addressparser('Name <a@b.com>: x@y.com;'), [{ name: 'Name', group: [{ address: 'x@y.com', name: '' }] }]);
+        });
+    });
+
+    // A second '@' after the mailbox was read as the display name, so the envelope went to the
+    // first domain while a validator reading the end of the string or its last '@' approved the
+    // second (GHSA-2rr7-3r8j-j22f). Such an entry names no mailbox at all
+    describe('A second domain after the mailbox', () => {
+        // every character JavaScript's \s matches, the report reached all of them
+        const spaces: string[] = [];
+        for (let code = 0; code <= 0xffff; code++) {
+            if (/\s/.test(String.fromCharCode(code))) {
+                spaces.push(String.fromCharCode(code));
+            }
+        }
+
+        it('should name no mailbox for a trailing "@domain" after any whitespace', () => {
+            assert.ok(spaces.length >= 13);
+            for (const space of spaces) {
+                for (const input of ['user@evil.com' + space + '@company.com', 'Name user@evil.com' + space + '@company.com']) {
+                    const parsed = addressparser(input);
+                    assert.strictEqual(parsed.length, 1, JSON.stringify(input));
+                    // never the first domain: either no mailbox, or (a control character such as
+                    // U+000B is dropped and the two runs become one) one at the domain a
+                    // validator reading the last '@' approves
+                    const address = (parsed[0] as { address: string }).address;
+                    assert.ok(address === '' || address.endsWith('@company.com'), JSON.stringify(input) + ' -> ' + address);
+                }
+            }
+        });
+
+        it('should name no mailbox for a second domain behind a comment, inside the brackets or after them', () => {
+            for (const input of [
+                'user@evil.com(y)@company.com',
+                'user@evil.com (y) @company.com',
+                'Name <user@evil.com @company.com>',
+                'Name <user@evil.com\u00a0@company.com>',
+                'Name <user@evil.com> @company.com',
+                'Name <user@evil.com> x@company.com',
+                'user@evil.com x@company.com'
+            ]) {
+                assert.deepStrictEqual(addressparser(input), [{ address: '', name: input.replace(/\s+/g, ' ') }], JSON.stringify(input));
+            }
+        });
+
+        it('should name no mailbox for a second domain in a quoted string, an unclosed quote or an unclosed comment', () => {
+            for (const input of [
+                'user@evil.com"x"@company.com',
+                'user@evil.com "x"@company.com',
+                'user@evil.com(x)"y"@company.com',
+                'user@evil.com"@company.com',
+                '<user@evil.com>"@company.com',
+                'user@evil.com(@company.com',
+                '<user@evil.com>(@company.com'
+            ]) {
+                assert.strictEqual((addressparser(input)[0] as { address: string }).address, '', input);
+            }
+        });
+
+        it('should keep a quoted name holding an "@" in front of the mailbox', () => {
+            assert.deepStrictEqual(addressparser('"John@Home" user@example.com'), [{ address: 'user@example.com', name: 'John@Home' }]);
+        });
+
+        it('should keep a mailbox written twice, and text holding an "@" in front of the brackets or in a comment', () => {
+            for (const [input, expected] of [
+                ['user@example.com <user@example.com>', [{ address: 'user@example.com', name: '' }]],
+                ['<user@example.com user@example.com>', [{ address: 'user@example.com', name: '' }]],
+                ['a@x.com <b@y.com>', [{ address: 'b@y.com', name: 'a@x.com' }]],
+                ['user@example.com (John @ Home)', [{ address: 'user@example.com', name: 'John @ Home' }]],
+                ['"@company.com" <user@example.com>', [{ address: 'user@example.com', name: '@company.com' }]],
+                [
+                    'a@b.com, c@d.com',
+                    [
+                        { address: 'a@b.com', name: '' },
+                        { address: 'c@d.com', name: '' }
+                    ]
+                ]
+            ] as [string, any][]) {
+                assert.deepStrictEqual(addressparser(input), expected, input);
+            }
+        });
+    });
+
+    // CFWS around a dot of the local part (obs-local-part) was not read as part of it: the atoms
+    // in front of the last dot went into the display name and the envelope went to another
+    // mailbox of the same domain than the one RFC-lenient parsers read (GHSA-7j7x-qp4q-rwj3)
+    describe('Whitespace and comments around a dot of the local part', () => {
+        it('should join the local part as RFC-lenient parsers do', () => {
+            for (const [input, expected] of [
+                ['user . name@example.com', [{ address: 'user.name@example.com', name: '' }]],
+                ['user. name@example.com', [{ address: 'user.name@example.com', name: '' }]],
+                ['user .name@example.com', [{ address: 'user.name@example.com', name: '' }]],
+                ['a.b . c.d@example.com', [{ address: 'a.b.c.d@example.com', name: '' }]],
+                ['victim . attacker@corp.example', [{ address: 'victim.attacker@corp.example', name: '' }]],
+                ['victim\t.\tattacker@corp.example', [{ address: 'victim.attacker@corp.example', name: '' }]],
+                ['John victim . attacker@corp.example', [{ address: 'victim.attacker@corp.example', name: 'John' }]],
+                ['Name <user . name@example.com>', [{ address: 'user.name@example.com', name: 'Name' }]],
+                ['user(x).name@example.com', [{ address: 'user.name@example.com', name: 'x' }]],
+                ['user.(x)name@example.com', [{ address: 'user.name@example.com', name: 'x' }]],
+                ['<user(x).name@example.com>', [{ address: 'user.name@example.com', name: 'x' }]]
+            ] as [string, any][]) {
+                assert.deepStrictEqual(addressparser(input), expected, input);
+            }
+        });
+
+        it('should name no mailbox when a comment glues two atoms of the local part with no dot', () => {
+            for (const input of [
+                'user(x)name@example.com',
+                '<user(x)name@example.com>',
+                'Name <user(x)name@example.com>',
+                'victim(x)(y)attacker@corp.example',
+                '<victim(x)(y)attacker@corp.example>'
+            ]) {
+                assert.deepStrictEqual(addressparser(input), [{ address: '', name: input }], input);
+            }
+        });
+
+        it('should name no mailbox when a dot in front of it is set off by whitespace that does not join', () => {
+            for (const input of [
+                'victim\u00a0.\u00a0attacker@corp.example',
+                'victim\u3000.attacker@corp.example',
+                'victim .\u00a0attacker@corp.example',
+                // a quoted word never joins, a reader takes it for victim.attacker
+                'victim . "attacker"@corp.example',
+                '"victim" . attacker@corp.example',
+                '"victim"."attacker"@corp.example',
+                'victim."a"."b"@corp.example',
+                'a."b"."c"@corp.example'
+            ]) {
+                assert.strictEqual((addressparser(input)[0] as { address: string }).address, '', JSON.stringify(input));
+            }
+        });
+
+        it('should leave display names with dots alone', () => {
+            for (const [input, expected] of [
+                ['J. R. R. Tolkien <jrr@example.com>', [{ address: 'jrr@example.com', name: 'J. R. R. Tolkien' }]],
+                ['"John Jr." john@example.com', [{ address: 'john@example.com', name: 'John Jr.' }]],
+                ['Name <victim."a"."b"@corp.example>', [{ address: 'victim."a"."b"@corp.example', name: 'Name' }]],
+                ['John Smith user.name@example.com', [{ address: 'user.name@example.com', name: 'John Smith' }]],
+                ['John (Work) john@example.com', [{ address: 'john@example.com', name: 'John' }]],
+                ['user.name@example.com', [{ address: 'user.name@example.com', name: '' }]]
+            ] as [string, any][]) {
+                assert.deepStrictEqual(addressparser(input), expected, input);
+            }
         });
     });
 });
