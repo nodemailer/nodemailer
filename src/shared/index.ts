@@ -724,12 +724,25 @@ export const parseDataURI = (uri: unknown): ParsedDataURI | null => {
             // %3D), and is decoded before the base64 decode as fetch() does. Base64 itself has no '%'
             const base64Data = data.includes('%') ? data.replace(/%([0-9a-f]{2})/gi, (match, hex) => String.fromCharCode(parseInt(hex, 16))) : data;
             bufferData = Buffer.from(base64Data, 'base64');
-        } else {
-            try {
-                bufferData = Buffer.from(decodeURIComponent(data));
-            } catch (_decodeError) {
-                bufferData = Buffer.from(data);
+        } else if (!/%(?![0-9a-f]{2})/i.test(data)) {
+            // Percent-encoding in a data URL stands for bytes, not for UTF-8 text: '%E9' is the
+            // single byte 0xE9, as fetch() reads it. decodeURIComponent throws on it because it
+            // is not valid UTF-8, and the attachment would keep the literal '%E9' text instead.
+            // Decode each %XX to its byte and UTF-8 encode the rest. A malformed escape falls
+            // through to keeping the data as it is, as before
+            const parts: Buffer[] = [];
+            const percent = /%([0-9a-f]{2})/gi;
+            let match: RegExpExecArray | null;
+            let last = 0;
+            while ((match = percent.exec(data))) {
+                parts.push(Buffer.from(data.slice(last, match.index)));
+                parts.push(Buffer.from([parseInt(match[1], 16)]));
+                last = percent.lastIndex;
             }
+            parts.push(Buffer.from(data.slice(last)));
+            bufferData = Buffer.concat(parts);
+        } else {
+            bufferData = Buffer.from(data);
         }
     } catch (_bufferError) {
         bufferData = Buffer.alloc(0);

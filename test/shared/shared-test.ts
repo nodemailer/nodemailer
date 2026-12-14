@@ -258,6 +258,12 @@ describe('Shared Funcs Tests', { timeout: 100 * 1000 }, () => {
             assert.deepStrictEqual(shared.parseDataURI('data:text/plain;base64,aGVs%2BG8=')!.data, Buffer.from('hel\xf8o', 'latin1'));
         });
 
+        it('should decode percent-encoded bytes that are not valid UTF-8', () => {
+            assert.deepStrictEqual(shared.parseDataURI('data:text/plain,%E9')!.data, Buffer.from([0xe9]));
+            assert.deepStrictEqual(shared.parseDataURI('data:application/octet-stream,%00%FF')!.data, Buffer.from([0x00, 0xff]));
+            assert.deepStrictEqual(shared.parseDataURI('data:text/plain;charset=iso-8859-1,caf%E9')!.data, Buffer.from('caf\xe9', 'latin1'));
+        });
+
         it('should keep a malformed percent encoding as it is', () => {
             assert.deepStrictEqual(shared.parseDataURI('data:text/plain,%E0%A4%A')!.data, Buffer.from('%E0%A4%A'));
         });
