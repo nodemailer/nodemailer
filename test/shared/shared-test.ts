@@ -258,8 +258,56 @@ describe('Shared Funcs Tests', { timeout: 100 * 1000 }, () => {
             assert.deepStrictEqual(shared.parseDataURI('data:text/plain;base64,aGVs%2BG8=')!.data, Buffer.from('hel\xf8o', 'latin1'));
         });
 
-        it('should keep a malformed percent encoding as it is', () => {
-            assert.deepStrictEqual(shared.parseDataURI('data:text/plain,%E0%A4%A')!.data, Buffer.from('%E0%A4%A'));
+        // An escape stands for a byte, not for UTF-8 text: decodeURIComponent() threw on
+        // '%E9' and the attachment kept the literal '%E9' text instead of the byte 0xE9
+        it('should decode percent-encoded bytes that are not valid UTF-8', () => {
+            assert.deepStrictEqual(shared.parseDataURI('data:text/plain,%E9')!.data, Buffer.from([0xe9]));
+            assert.deepStrictEqual(shared.parseDataURI('data:application/octet-stream,%00%FF')!.data, Buffer.from([0x00, 0xff]));
+            assert.deepStrictEqual(shared.parseDataURI('data:text/plain;charset=iso-8859-1,caf%E9')!.data, Buffer.from('caf\xe9', 'latin1'));
+            assert.deepStrictEqual(shared.parseDataURI('data:text/plain,caf\u00e9 %C3%A9')!.data, Buffer.from('caf\u00e9 \u00e9'));
+        });
+
+        it('should keep a percent sign that starts no valid escape as it is', () => {
+            assert.deepStrictEqual(shared.parseDataURI('data:text/plain,%E0%A4%A')!.data, Buffer.from([0xe0, 0xa4, 0x25, 0x41]));
+            assert.deepStrictEqual(shared.parseDataURI('data:text/plain,100%')!.data, Buffer.from('100%'));
+            assert.deepStrictEqual(shared.parseDataURI('data:text/plain,%zz%41')!.data, Buffer.from('%zzA'));
+        });
+
+        // fetch() is the reference for what a data: URL holds, so generated bodies it accepts
+        // have to decode to the same bytes in both
+        it('should decode the data to the bytes fetch() reads', async () => {
+            const alphabet = ['%', '%', '%', 'e', 'E', '9', 'f', 'A', '0', 'z', 'a', '+', '/', '=', '\u00e9', '\u20ac', '\ud83d\ude00'];
+            // Park-Miller, so every run checks the same bodies
+            let seed = 7;
+            const random = (n: number) => {
+                seed = (seed * 16807) % 2147483647;
+                return seed % n;
+            };
+            const uris: string[] = [];
+            for (let round = 0; round < 500; round++) {
+                let body = '';
+                for (let length = random(12); length > 0; length--) {
+                    body += alphabet[random(alphabet.length)];
+                }
+                uris.push('data:text/plain,' + body, 'data:text/plain;base64,' + body);
+            }
+            const fetched = await Promise.all(
+                uris.map(uri =>
+                    fetch(uri).then(
+                        async res => Buffer.from(await res.arrayBuffer()),
+                        // fetch() refuses base64 it cannot decode, the parser here is lenient
+                        () => null
+                    )
+                )
+            );
+            let compared = 0;
+            uris.forEach((uri, i) => {
+                if (fetched[i]) {
+                    compared++;
+                    assert.deepStrictEqual(shared.parseDataURI(uri)!.data, fetched[i], uri);
+                }
+            });
+            assert.ok(compared > 500, 'compared ' + compared);
         });
 
         it('should not let a __proto__ parameter mutate the prototype chain', () => {

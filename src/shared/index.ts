@@ -652,6 +652,52 @@ export const getLogger = (options?: GetLoggerOptions, defaults?: LogEntry): Logg
 };
 
 /**
+ * Percent-decodes a value the way the URL Standard does for the body of a data: URL: every
+ * valid %XX escape is the byte it names and everything else is the UTF-8 encoding of the text.
+ * An escape stands for a byte, not for UTF-8 text, so 'caf%E9' is the latin1 'caf\xE9' that
+ * fetch() returns, where decodeURIComponent() throws. A '%' that does not start a valid
+ * escape stays as it is.
+ *
+ * @param value Value to decode
+ * @return The decoded bytes
+ */
+function percentDecode(value: string): Buffer {
+    const input = Buffer.from(value);
+    if (!value.includes('%')) {
+        return input;
+    }
+    // decoded in place: a write never passes the read that produced it
+    let length = 0;
+    for (let i = 0; i < input.length; i++) {
+        if (input[i] === 0x25 && i + 2 < input.length) {
+            const high = hexValue(input[i + 1]);
+            const low = high >= 0 ? hexValue(input[i + 2]) : -1;
+            if (low >= 0) {
+                input[length++] = high * 16 + low;
+                i += 2;
+                continue;
+            }
+        }
+        input[length++] = input[i];
+    }
+    return input.subarray(0, length);
+}
+
+/**
+ * @param code A byte
+ * @return The value of the byte as a hex digit, -1 if it is none
+ */
+function hexValue(code: number): number {
+    if (code >= 0x30 && code <= 0x39) {
+        return code - 0x30;
+    }
+    if (code >= 0x41 && code <= 0x46) {
+        return code - 0x41 + 10;
+    }
+    return code >= 0x61 && code <= 0x66 ? code - 0x61 + 10 : -1;
+}
+
+/**
  * Wrapper for creating a callback that either resolves or rejects a promise
  * based on input
  *
@@ -719,17 +765,12 @@ export const parseDataURI = (uri: unknown): ParsedDataURI | null => {
     // Decode data based on encoding with proper error handling
     let bufferData: Buffer;
     try {
-        if (encoding === 'base64') {
-            // The data part of a URL may be percent-encoded, base64 included ('/' as %2F, '=' as
-            // %3D), and is decoded before the base64 decode as fetch() does. Base64 itself has no '%'
-            const base64Data = data.includes('%') ? data.replace(/%([0-9a-f]{2})/gi, (match, hex) => String.fromCharCode(parseInt(hex, 16))) : data;
-            bufferData = Buffer.from(base64Data, 'base64');
+        // The data part of a URL may be percent-encoded, base64 included ('/' as %2F, '=' as
+        // %3D), and is decoded first, as fetch() does. Base64 itself has no '%'
+        if (encoding !== 'base64') {
+            bufferData = percentDecode(data);
         } else {
-            try {
-                bufferData = Buffer.from(decodeURIComponent(data));
-            } catch (_decodeError) {
-                bufferData = Buffer.from(data);
-            }
+            bufferData = Buffer.from(data.includes('%') ? percentDecode(data).toString('latin1') : data, 'base64');
         }
     } catch (_bufferError) {
         bufferData = Buffer.alloc(0);
