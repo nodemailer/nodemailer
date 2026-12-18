@@ -1091,6 +1091,9 @@ function createDefaultLogger(levels: LogLevel[]): ExternalLogger {
 // characters are legal in a domain, so keep them away from the mapper.
 const URL_PARSER_UNSAFE = /[/\\?#%\x00-\x20\x7F]/;
 
+// Any code point outside ASCII, see normalizeDomain
+const NON_ASCII = /[^\x00-\x7F]/;
+
 // RFC 1035 bounds a label at 63 octets and a domain at 253. An A-label is never shorter than
 // the code points it encodes, so anything past these bounds could not have become a valid
 // domain whichever way it is encoded. The bundled codec is super-linear in the length of a
@@ -1129,9 +1132,10 @@ function exceedsDomainLimits(domain: string): boolean {
  * U+00AD in 'compa\u00ADny.com' encoded to 'xn--company-pka.com' where a validator reads
  * 'company.com', which let an allow-listed domain be checked and a different one mailed.
  *
- * Anything the URL parser does not accept as a hostname, an address literal such as
- * '[127.0.0.1]' included, comes back empty and falls through to the bundled codec, which
- * leaves those as they were supplied apart from lowercasing them.
+ * Anything the URL parser does not accept as a hostname comes back empty. An ASCII value, an
+ * address literal such as '[127.0.0.1]' included, falls through to the bundled codec, which
+ * leaves it as it was supplied apart from lowercasing it. A non-ASCII value is returned as
+ * supplied, because the codec would encode it into an A-label no conformant reader produces.
  *
  * The mapper gets the domain as supplied, since UTS-46 does its own case mapping and
  * toLowerCase() differs from it: it turns U+1E9E into U+00DF where Node 20 and 22 map it
@@ -1144,7 +1148,8 @@ function exceedsDomainLimits(domain: string): boolean {
  */
 export function normalizeDomain(domain: string, toUnicode: boolean): string {
     // domainToASCII and domainToUnicode landed in Node 7, the bundled codec covers Node 6
-    if (typeof urlModule.domainToASCII === 'function' && typeof urlModule.domainToUnicode === 'function' && !URL_PARSER_UNSAFE.test(domain)) {
+    const hasMapper = typeof urlModule.domainToASCII === 'function' && typeof urlModule.domainToUnicode === 'function';
+    if (hasMapper && !URL_PARSER_UNSAFE.test(domain)) {
         // The U-label form is decoded from the A-label form rather than from the input:
         // Deno's domainToASCII returns an empty string for a label it cannot decode, while
         // its domainToUnicode returns the label with U+FFFD in place of the bad part
@@ -1156,6 +1161,16 @@ export function normalizeDomain(domain: string, toUnicode: boolean): string {
     }
 
     domain = domain.toLowerCase();
+
+    // A domain holding non-ASCII code points that the mapper turned down is no domain to any
+    // conformant reader. The bundled codec would still encode each of its labels wholesale,
+    // manufacturing an A-label nobody else reads: 'good.com\uFF20evil.com' (a fullwidth '@',
+    // which UTS-46 maps to a character no domain may hold) became the registrable
+    // 'good.xn--comevil-ky93b.com'. Keep it as it is apart from lowercasing, which no resolver delivers to
+    // (GHSA-f2c2-38w6-2hm2). Only ASCII input, which the codec leaves alone, goes on to it
+    if (hasMapper && NON_ASCII.test(domain)) {
+        return domain;
+    }
 
     if (exceedsDomainLimits(domain)) {
         // too long to be a domain whichever way it is encoded, keep it as supplied

@@ -3382,6 +3382,33 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             }
         });
 
+        // A non-ASCII domain the mapper rejects is no domain to any conformant reader. The
+        // bundled codec still encoded it label by label: a fullwidth '@', '/', '%' or other structural character (which
+        // UTS-46 maps to a character no domain may hold) went into a registrable A-label such
+        // as 'good.xn--comevil-ky93b.com' (GHSA-f2c2-38w6-2hm2)
+        it('should not encode a non-ASCII domain the mapper rejects', () => {
+            const mb = new MimeNode('text/plain');
+            const structural = [0xff03, 0xff05, 0xff0f, 0xff1a, 0xff1c, 0xff1e, 0xff1f, 0xff20, 0xff3b, 0xff3c, 0xff3d, 0xff3e, 0xff5c];
+
+            for (const code of structural) {
+                const domain = 'good.com' + String.fromCharCode(code) + 'evil.com';
+                assert.strictEqual(urlModule.domainToASCII(domain), '', domain);
+                assert.strictEqual(mb._normalizeAddress('user@' + domain), 'user@' + domain, domain);
+                assert.strictEqual(mb._normalizeAddress('k\u00e4su@' + domain), 'k\u00e4su@' + domain, domain);
+            }
+
+            // a valid IDN is still encoded
+            assert.strictEqual(mb._normalizeAddress('user@fa\u00df.de'), 'user@xn--fa-hia.de');
+        });
+
+        it('should pass a rejected non-ASCII domain through to the envelope and header unchanged', () => {
+            const mb = new MimeNode('text/plain');
+            mb.setHeader('To', 'user@good.com\uFF20evil.com');
+
+            assert.deepStrictEqual(mb.getEnvelope().to, ['user@good.com\uFF20evil.com']);
+            assert.ok(!/xn--/.test(mb._encodeHeaderValue('To', mb._headers[0].value)));
+        });
+
         it('should keep a truncating domain out of the envelope', () => {
             const mb = new MimeNode('text/plain');
             mb.setHeader('To', 'user@attacker.example/mail.corp.example');
@@ -3420,14 +3447,11 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
         it('should apply the DNS length limits per label and to the whole domain', () => {
             const mb = new MimeNode('text/plain');
 
-            // the '/' keeps these away from domainToASCII, so they are the bundled codec's
-            const within = mb._normalizeAddress('user@' + 'õ'.repeat(63) + '.ee/x');
-            assert.ok(within.startsWith('user@xn--') && within.endsWith('.ee/x'), within);
-            assert.strictEqual(mb._normalizeAddress('user@' + 'õ'.repeat(64) + '.ee/x'), 'user@' + 'õ'.repeat(64) + '.ee/x');
-
-            const total = mb._normalizeAddress('user@' + 'õ.'.repeat(124) + 'ee/x');
-            assert.ok(total.startsWith('user@xn--') && total.endsWith('.ee/x'), total);
-            assert.strictEqual(mb._normalizeAddress('user@' + 'õ.'.repeat(125) + 'ee/x'), 'user@' + 'õ.'.repeat(125) + 'ee/x');
+            // the '/' keeps these away from domainToASCII, and a non-ASCII domain the mapper has
+            // not accepted never reaches the bundled codec either, whatever its length
+            for (const domain of ['õ'.repeat(63) + '.ee/x', 'õ'.repeat(64) + '.ee/x', 'õ.'.repeat(124) + 'ee/x', 'õ.'.repeat(125) + 'ee/x']) {
+                assert.strictEqual(mb._normalizeAddress('user@' + domain), 'user@' + domain);
+            }
 
             // the decoding direction has the same bound
             assert.strictEqual(mb._normalizeAddress('jõser@xn--jgeva-dua.ee/x'), 'jõser@jõgeva.ee/x');
