@@ -991,6 +991,41 @@ describe('#addressparser', () => {
             assert.deepStrictEqual(addressparser(input), expected);
         });
 
+        // An empty quoted string or angle-addr leaves no token between the domain and the atom
+        // after it, and gluing them sent 'victim@example.com"".attacker.net' to a domain the
+        // application never allowed, while other readers stop the domain at the quote or reject
+        // the entry. Readers disagree on the domain, so the entry names none (GHSA-wwx8-gmvg-m95h)
+        it('should name no mailbox when an empty quoted string or angle-addr, or a quoted @, splits the domain', () => {
+            for (const input of [
+                'victim@example.com"".attacker.net',
+                'victim@example.com<>.attacker.net',
+                'victim@example.com "".attacker.net',
+                'victim@example.com""attacker.net',
+                'victim@example.com(x)"".attacker.net',
+                // brackets holding only a comment are as empty as '<>'
+                'victim@example.com<(x)>.attacker.net',
+                'victim@example.com< (x) >.attacker.net',
+                'victim@example.com<(x)>attacker.net',
+                // the '@' of a quoted string splits nothing off, so the atom after it is no domain
+                '"victim@example.com".attacker.net',
+                '"victim@example.com"".attacker.net',
+                '"victim@example.com"""".attacker.net',
+                '"victim@example.com" ".attacker.net"'
+            ]) {
+                assert.deepStrictEqual(addressparser(input), [{ address: '', name: input }], input);
+            }
+        });
+
+        it('should still read an empty quoted local part and a trailing empty angle-addr', () => {
+            assert.deepStrictEqual(addressparser('""@example.com'), [{ address: '""@example.com', name: '' }]);
+            assert.deepStrictEqual(addressparser('victim@example.com<>'), [{ address: 'victim@example.com', name: '' }]);
+            assert.deepStrictEqual(addressparser('victim@example.com"q".attacker.net'), [{ address: 'victim@example.com', name: 'q.attacker.net' }]);
+            assert.deepStrictEqual(addressparser('"user@example.com"'), [{ address: 'user@example.com', name: '' }]);
+            assert.deepStrictEqual(addressparser('Name <(c) a@b.com>'), [{ address: 'a@b.com', name: 'Name' }]);
+            // a quoted name holding an '@' in front of an angle-addr is only a name
+            assert.deepStrictEqual(addressparser('"a@b"x <c@d.com>'), [{ address: 'c@d.com', name: 'a@bx' }]);
+        });
+
         it('should treat an unquoted space in the local part as wreckage', () => {
             let input = '<foo bar@example.com>';
             let expected = [

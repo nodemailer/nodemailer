@@ -172,6 +172,8 @@ interface AddressParts {
     ambiguous: boolean;
     /** Unquoted text holding an '@' follows an angle-addr, see _handleAddress */
     atAfterAddress: boolean;
+    /** A quoted run holding an '@' runs on into an atom without one, see _collectAddressParts */
+    quotedAtGlued: boolean;
 }
 
 /**
@@ -926,7 +928,8 @@ function _collectAddressParts(tokens: TokenList, from: number, to: number): { da
         textEndsDot: [],
         quotedLocalAt: [],
         ambiguous: false,
-        atAfterAddress: false
+        atAfterAddress: false,
+        quotedAtGlued: false
     };
     let insideQuotes = false;
     // whether the comment that is open, or that ended last, follows an atom of the last text
@@ -939,6 +942,9 @@ function _collectAddressParts(tokens: TokenList, from: number, to: number): { da
     // whether nothing but comments has come since it, see the join below
     let lastTextHasAt = false;
     let lastTextOpen = false;
+    // whether the angle-addr that is open, or that closed last, held any address text; a
+    // comment inside it is no address, see the empty pairs below
+    let angleHeldAddress = true;
     // Where the last text run, or the last comment since it, ended in the field, and whether
     // everything between it and the comments since was folding whitespace. The tokens are
     // trimmed of any whitespace, so this is read off the field itself.
@@ -963,6 +969,7 @@ function _collectAddressParts(tokens: TokenList, from: number, to: number): { da
                     state = 'address';
                     insideQuotes = false;
                     lastTextOpen = false;
+                    angleHeldAddress = false;
                     break;
                 case '(':
                     // Only operators carry the no-break flag, so the field tells what is in front.
@@ -1001,7 +1008,19 @@ function _collectAddressParts(tokens: TokenList, from: number, to: number): { da
             // the quotes never go back on, and the value is no longer an addr-spec a trailing
             // comment can be peeled off of. It only ever opens a run: a run that already holds
             // material collected outside the quotes is not a quoted string, whatever follows it
-            const opensAfterEmptyQuotedString = prevOperator === '"' && prevNoBreak && i > from + 1 && tokens.operatorAt(i - 2) === '"';
+            const emptyPairOpener = prevNoBreak && i > from + 1 ? tokens.operatorAt(i - 2) : '';
+            const opensAfterEmptyQuotedString = prevOperator === '"' && emptyPairOpener === '"';
+            // The same empty quoted string, or an angle-addr with no address in it (empty or only
+            // a comment), behind a run that already
+            // holds the '@' of a domain leaves nothing between the domain and the atom after it,
+            // so the join below would glue them: 'victim@example.com"".attacker.net' would go to
+            // example.com.attacker.net, while RFC-lenient readers stop the domain at the quote
+            // and strict ones reject the entry. Readers disagree on the domain, so the entry
+            // names no mailbox (GHSA-wwx8-gmvg-m95h)
+            const afterEmptyAngleAddr = prevOperator === '>' && prevNoBreak && !angleHeldAddress;
+            if (state === 'text' && !insideQuotes && lastTextHasAt && (opensAfterEmptyQuotedString || afterEmptyAngleAddr)) {
+                data.ambiguous = true;
+            }
 
             // A comment is folding whitespace. It may sit inside an addr-spec, on either side
             // of the '@', but it cannot join two atoms into one: gluing across it would read
@@ -1014,6 +1033,11 @@ function _collectAddressParts(tokens: TokenList, from: number, to: number): { da
             // Neither join across a comment takes in a second '@' once the run holds one: the
             // address would then split at the last '@', and 'user@company(x).com@attacker.net',
             // which an RFC 5322 parser reads as user@company.com, would go to attacker.net.
+            // the tokenizer keeps a comment inside the brackets in the address run, where it is
+            // stripped later, so brackets holding only one are as empty as '<>'
+            if (state === 'address' && !angleHeldAddress) {
+                angleHeldAddress = _stripAddressComments(value).address !== '';
+            }
             const parts = data[state];
             const valueAt = value.indexOf('@');
             const secondAt: boolean = lastTextHasAt && prevOperator === ')' && valueAt >= 0;
@@ -1062,6 +1086,16 @@ function _collectAddressParts(tokens: TokenList, from: number, to: number): { da
                 joinsDomain ||
                 joinsLocal ||
                 (!secondAt && prevNoBreak && parts.length > 0 && (prevOperator !== ')' || lastChars[state] === '@' || value.charAt(0) === '@'));
+
+            // A quoted string is a local part, so an '@' inside it splits nothing off. Glued to
+            // an atom after it with no '@' of its own, '"victim@example.com".attacker.net', the
+            // quotes come off and the address reads as victim@example.com.attacker.net, while
+            // RFC-lenient readers stop at the quote and strict ones find no domain at all.
+            // Readers disagree on the domain, so an entry that takes its mailbox from the text
+            // names none. A quoted name in front of an angle-addr is only a name
+            if (joins && state === 'text' && !insideQuotes && lastTextPureQuoted && valueAt < 0 && data.text[data.text.length - 1].indexOf('@') >= 0) {
+                data.quotedAtGlued = true;
+            }
 
             if (joins) {
                 const last = data[state].length - 1;
@@ -1184,6 +1218,7 @@ function _handleAddress(tokens: TokenList, from: number, to: number): MailboxAdd
 
     // If no address was found, try to detect one from regular text
     const fromText = !data.address.length && data.text.length > 0 && !textFromComment;
+    noMailbox = noMailbox || (fromText && data.quotedAtGlued);
     // the text run the address came out of, the runs from there on follow it in the field
     let addressRun = -1;
     if (fromText) {
@@ -1287,6 +1322,23 @@ function _handleAddress(tokens: TokenList, from: number, to: number): MailboxAdd
     // An address is only taken from unquoted text, so anything left in the text at this
     // point that still has to serve as the address carries its quoting in this flag
     const addressFromQuotedText = !data.address.length && data.textWasQuoted.some(wasQuoted => wasQuoted);
+
+    // A domain that the dot join below would assemble out of two quoted runs, the second one
+    // unclosed: '"victim@example.com"".attacker.net' read as victim@example.com.attacker.net,
+    // while RFC-lenient readers stop at the first closing quote and strict ones find a quoted
+    // local part with no domain. Readers disagree on the domain, so the entry names no mailbox
+    if (addressFromQuotedText) {
+        let lastAt = -1;
+        data.text.forEach((part: string, k: number) => {
+            if (part.indexOf('@') >= 0) {
+                lastAt = k;
+            }
+        });
+        const next = lastAt >= 0 ? data.text[lastAt + 1] : undefined;
+        if (next !== undefined && (data.text[lastAt].trimEnd().endsWith('.') || next.trimStart().startsWith('.'))) {
+            noMailbox = true;
+        }
+    }
 
     // Join values with spaces
     data.text = data.text.join(' ');
