@@ -274,10 +274,17 @@ class Cookies {
                         cookie.domain = domain;
                         break;
 
-                    case 'max-age':
-                        cookie.expires = new Date(Date.now() + (Number(value) || 0) * 1000);
+                    case 'max-age': {
+                        const delta = Number(value);
+                        if (value !== '' && !isNaN(delta) && delta <= 0) {
+                            // a non-positive max-age is already expired when received (RFC 6265 section 5.2.2)
+                            cookie.expires = new Date(0);
+                        } else {
+                            cookie.expires = new Date(Date.now() + (delta || 0) * 1000);
+                        }
                         hasMaxAge = true;
                         break;
+                    }
 
                     case 'secure':
                         cookie.secure = true;
@@ -413,7 +420,7 @@ class Cookies {
      * @returns True, if the cookie is expired
      */
     isExpired(cookie: Cookie): boolean {
-        return (cookie.expires && cookie.expires < new Date()) || !cookie.value;
+        return (cookie.expires && cookie.expires <= new Date()) || !cookie.value;
     }
 
     /**

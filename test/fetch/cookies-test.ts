@@ -53,6 +53,19 @@ describe('Cookie Tests', () => {
                 true
             );
         });
+
+        it('should match a cookie that expires at the current timestamp', () => {
+            assert.strictEqual(
+                biskviit.isExpired({
+                    name: 'a',
+                    value: 'b',
+                    expires: new Date()
+                }),
+                true
+            );
+
+            assert.strictEqual(biskviit.isExpired(biskviit.parse('theme=plain; Max-Age=soon')), true);
+        });
     });
 
     describe('#compare', () => {
@@ -434,6 +447,19 @@ describe('Cookie Tests', () => {
             assert.ok(cookie.expires.getTime() <= Date.now());
         });
 
+        it('should treat a non-positive max-age as an immediate expiry', () => {
+            // RFC 6265 section 5.2.2: a max-age of zero or less means the cookie is already
+            // expired when it is received
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Max-Age=0').expires, new Date(0));
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Max-Age=-10').expires, new Date(0));
+        });
+
+        it('should let a zero max-age override a future expires attribute in either order', () => {
+            const expires = new Date('Wed, 21 Oct 2099 07:28:00 GMT');
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Max-Age=0; Expires=' + expires.toUTCString()).expires, new Date(0));
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Expires=' + expires.toUTCString() + '; Max-Age=0').expires, new Date(0));
+        });
+
         it('should let max-age take precedence over a later expires attribute', () => {
             let before = Date.now();
             let cookie = biskviit.parse('theme=plain; Max-Age=60; Expires=Wed, 21 Oct 2015 07:28:00 GMT');
@@ -706,6 +732,31 @@ describe('Cookie Tests', () => {
             assert.strictEqual(biskviit.get('https://foo.com/'), 'theme=plain');
 
             assert.strictEqual(biskviit.set('theme=', 'https://foo.com/'), false);
+            assert.strictEqual(biskviit.get('https://foo.com/'), '');
+            assert.strictEqual(biskviit.cookies.length, 0);
+        });
+
+        it('should delete a cookie when it is updated with a non-positive max-age', () => {
+            biskviit.set('theme=plain', 'https://foo.com/');
+            assert.strictEqual(biskviit.get('https://foo.com/'), 'theme=plain');
+
+            assert.strictEqual(biskviit.set('theme=plain; Max-Age=0', 'https://foo.com/'), false);
+            assert.strictEqual(biskviit.get('https://foo.com/'), '');
+            assert.strictEqual(biskviit.cookies.length, 0);
+        });
+
+        it('should not store a new cookie with a non-positive max-age', () => {
+            assert.strictEqual(biskviit.set('fresh=1; Max-Age=0', 'https://foo.com/'), true);
+            assert.strictEqual(biskviit.set('fresh=2; Max-Age=-1', 'https://foo.com/'), true);
+            assert.strictEqual(biskviit.cookies.length, 0);
+            assert.strictEqual(biskviit.get('https://foo.com/'), '');
+        });
+
+        it('should delete a cookie with a zero max-age that also carries a future expires', () => {
+            biskviit.set('sid=abc; Path=/', 'https://foo.com/');
+            assert.strictEqual(biskviit.get('https://foo.com/'), 'sid=abc');
+
+            assert.strictEqual(biskviit.set('sid=abc; Path=/; Expires=Wed, 21 Oct 2099 07:28:00 GMT; Max-Age=0', 'https://foo.com/'), false);
             assert.strictEqual(biskviit.get('https://foo.com/'), '');
             assert.strictEqual(biskviit.cookies.length, 0);
         });
