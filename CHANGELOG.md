@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## [10.6.8](https://github.com/nodemailer/nodemailer/compare/v10.6.7...v10.6.8) (2026-12-19)
+
+
+### Bug Fixes
+
+* **addressparser:** name no mailbox where an empty quoted string, an empty angle-addr or a quoted '@' splits the domain ([64d0e78](https://github.com/nodemailer/nodemailer/commit/64d0e78dc64f7b98b4c5cabf3af43dc8067ec5a2))
+* **fetch:** expire a cookie with a max-age of zero or less at the earliest time ([69481b7](https://github.com/nodemailer/nodemailer/commit/69481b733e597a41c9a0316f5393e4f5ab237bb0))
+* **shared:** decode percent-encoded bytes in a data: URL as bytes ([497e2e3](https://github.com/nodemailer/nodemailer/commit/497e2e3cf9d19bcb7d40a2a0e1f252f7b61ac4e0))
+* **shared:** do not punycode a non-ASCII domain the UTS-46 mapper rejects ([16b2e20](https://github.com/nodemailer/nodemailer/commit/16b2e202a5e61ea96b03cc452b927870542614d2))
+
 ## [10.6.7](https://github.com/nodemailer/nodemailer/compare/v10.6.6...v10.6.7) (2026-12-13)
 
 
