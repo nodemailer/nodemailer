@@ -274,10 +274,17 @@ class Cookies {
                         cookie.domain = domain;
                         break;
 
-                    case 'max-age':
-                        cookie.expires = new Date(Date.now() + (Number(value) || 0) * 1000);
+                    case 'max-age': {
+                        // A delta of zero or less expires the cookie at the earliest time there
+                        // is (RFC 6265 5.2.2), not now: a timestamp of now was still unexpired
+                        // to isExpired() for the rest of that millisecond, so 'Max-Age=0'
+                        // neither deleted the cookie it was meant to delete nor stayed out of
+                        // the jar. A value that is no number counts as zero, as before
+                        const delta = Number(value) || 0;
+                        cookie.expires = delta > 0 ? new Date(Date.now() + delta * 1000) : new Date(0);
                         hasMaxAge = true;
                         break;
+                    }
 
                     case 'secure':
                         cookie.secure = true;

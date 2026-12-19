@@ -426,12 +426,23 @@ describe('Cookie Tests', () => {
         });
 
         it('should treat an unparseable max-age as an immediate expiry', () => {
-            let before = Date.now();
             let cookie = biskviit.parse('theme=plain; Max-Age=soon');
 
-            assert.ok(cookie.expires instanceof Date);
-            assert.ok(cookie.expires.getTime() >= before);
-            assert.ok(cookie.expires.getTime() <= Date.now());
+            assert.deepStrictEqual(cookie.expires, new Date(0));
+            assert.strictEqual(biskviit.isExpired(cookie), true);
+        });
+
+        // RFC 6265 5.2.2: a delta of zero or less is the earliest representable time. The
+        // current time was still unexpired to isExpired() within the same millisecond
+        it('should expire a cookie with a max-age of zero or less at the earliest time', () => {
+            for (const maxAge of ['0', '-10', '-0']) {
+                const cookie = biskviit.parse('theme=plain; Max-Age=' + maxAge);
+                assert.deepStrictEqual(cookie.expires, new Date(0), maxAge);
+                assert.strictEqual(biskviit.isExpired(cookie), true, maxAge);
+            }
+            const expires = new Date('Wed, 21 Oct 2099 07:28:00 GMT').toUTCString();
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Max-Age=0; Expires=' + expires).expires, new Date(0));
+            assert.deepStrictEqual(biskviit.parse('theme=plain; Expires=' + expires + '; Max-Age=0').expires, new Date(0));
         });
 
         it('should let max-age take precedence over a later expires attribute', () => {
@@ -539,6 +550,20 @@ describe('Cookie Tests', () => {
     });
 
     describe('#set', () => {
+        // with the clock standing still, as it does within one millisecond
+        it('should delete a cookie with a max-age of zero and keep a new one out', t => {
+            t.mock.timers.enable({ apis: ['Date'], now: 1_700_000_000_000 });
+
+            biskviit.set('sid=abc; Path=/', 'https://foo.com/');
+            assert.strictEqual(biskviit.get('https://foo.com/'), 'sid=abc');
+
+            biskviit.set('sid=old; Path=/; Max-Age=0', 'https://foo.com/');
+            assert.strictEqual(biskviit.get('https://foo.com/'), '');
+
+            biskviit.set('theme=plain; Max-Age=0', 'https://foo.com/');
+            assert.strictEqual(biskviit.cookies.length, 0);
+        });
+
         it('should set cookie', () => {
             // short
             biskviit.set('theme=plain', 'https://foo.com/');
