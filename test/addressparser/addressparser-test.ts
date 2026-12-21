@@ -2540,4 +2540,40 @@ describe('#addressparser', () => {
             }
         });
     });
+
+    // An entry that names no mailbox although it holds an '@' is a mailbox readers disagree on,
+    // not a piece of the next entry's display name split off at a ','. Folded into that name,
+    // the list read as the next mailbox alone while a reader taking the entry for a mailbox
+    // saw a second domain
+    describe('An entry that names no mailbox next to a mailbox', () => {
+        it('should not fold an entry holding an "@" into the name of the next one', () => {
+            for (const [input, expected] of [
+                [
+                    'a@b.com@evil.com, A <ceo@victim.example>',
+                    [
+                        { address: '', name: 'a@b.com@evil.com' },
+                        { address: 'ceo@victim.example', name: 'A' }
+                    ]
+                ],
+                [
+                    'G: <a@evil.com> <@x.com>, A <ceo@victim.example>;',
+                    [
+                        {
+                            name: 'G',
+                            group: [
+                                { address: '', name: '<a@evil.com> <@x.com>' },
+                                { address: 'ceo@victim.example', name: 'A' }
+                            ]
+                        }
+                    ]
+                ]
+            ] as [string, any][]) {
+                assert.deepStrictEqual(addressparser(input), expected, input);
+            }
+        });
+
+        it('should still fold a display name split at a ","', () => {
+            assert.deepStrictEqual(addressparser('Joe Foo, PhD <joe@example.com>'), [{ address: 'joe@example.com', name: 'Joe Foo, PhD' }]);
+        });
+    });
 });

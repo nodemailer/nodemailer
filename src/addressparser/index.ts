@@ -1979,15 +1979,21 @@ class Tokenizer {
  * that a run of fragments folds into one entry in a single pass. Splicing each fragment out
  * of the list instead would cost O(n^2).
  *
+ * An entry that names no mailbox although its text holds an '@' is no name fragment but a
+ * mailbox readers disagree on, and stays an entry of its own. Folded into the name of the
+ * next one, 'a@b.com@evil.com, A <ceo@victim.example>' read as the single mailbox
+ * ceo@victim.example, while a reader that takes the first entry for a mailbox sees evil.com.
+ *
  * @param list Parsed entries, in order
+ * @param whole Entries that are never folded into the next one
  * @return The entries with the fragments folded in
  */
-function _mergeNameFragments<T extends Address>(list: T[]): T[] {
+function _mergeNameFragments<T extends Address>(list: T[], whole: Set<Address>): T[] {
     const merged: T[] = [];
     for (let i = list.length - 1; i >= 0; i--) {
         const current = list[i];
         const next = merged.length ? merged[merged.length - 1] : null;
-        if (next && current.address === '' && current.name && !current.group && next.address && next.name) {
+        if (next && current.address === '' && current.name && !current.group && !whole.has(current) && next.address && next.name) {
             next.name = current.name + ', ' + next.name;
         } else {
             merged.push(current);
@@ -2017,6 +2023,8 @@ function _parseAddressList(str: string | null | undefined): Address[] {
     const parsedAddresses: Address[] = [];
     let group: GroupAddress | null = null;
     let members: MailboxAddress[] = [];
+    // entries that name no mailbox although their text holds an '@', see _mergeNameFragments
+    const whole = new Set<Address>();
 
     // Every address is handed over as the range of the token list it covers, as soon as the
     // separator after it is seen. Copying the tokens of each address into an array of its own,
@@ -2043,6 +2051,9 @@ function _parseAddressList(str: string | null | undefined): Address[] {
             // Appended in place. Rebuilding the accumulator with concat() would copy every
             // entry collected so far on each address, making a flat list cost O(n^2).
             const address = _handleAddress(tokens, from, i);
+            if (!address.address && _indexOfAt(tokens.str, tokens.contentStart(from), tokens.contentEnd(i - 1)) >= 0) {
+                whole.add(address);
+            }
             if (group) {
                 members.push(address);
             } else {
@@ -2052,13 +2063,13 @@ function _parseAddressList(str: string | null | undefined): Address[] {
         from = i + 1;
 
         if (group && (operator === ';' || i === len)) {
-            group.group = _mergeNameFragments(members);
+            group.group = _mergeNameFragments(members, whole);
             parsedAddresses.push(group);
             group = null;
         }
     }
 
-    return _mergeNameFragments(parsedAddresses);
+    return _mergeNameFragments(parsedAddresses, whole);
 }
 
 /**
