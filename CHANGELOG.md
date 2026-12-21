@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## [10.6.9](https://github.com/nodemailer/nodemailer/compare/v10.6.8...v10.6.9) (2026-12-21)
+
+
+### Bug Fixes
+
+* **addressparser:** name no mailbox for a second angle-addr, a bare line break or an unquoted '@' in the local part ([d6089d9](https://github.com/nodemailer/nodemailer/commit/d6089d9440ee7215f311e9b5d47041f3edced532))
+
 ## [10.6.8](https://github.com/nodemailer/nodemailer/compare/v10.6.7...v10.6.8) (2026-12-19)
 
 
