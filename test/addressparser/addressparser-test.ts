@@ -2030,16 +2030,27 @@ describe('#addressparser', () => {
 
         // Only SP, HTAB and a fold are CFWS. U+00A0 and the like are atext under RFC 6532 and
         // readers disagree on them (mailauth keeps U+00A0 in the domain), so they do not join
-        it('should not join a domain across whitespace that is not folding whitespace', () => {
-            for (const [input, expected] of [
-                ['ceo@victim\u00a0.example', [{ address: 'ceo@victim', name: '.example' }]],
-                ['ceo@victim\ufeff.example', [{ address: 'ceo@victim', name: '.example' }]],
-                ['CEO <ceo@victim.\u3000example>', [{ address: 'ceo@victim.', name: 'CEO example' }]],
-                ['ceo@victim(x)\u00a0.example', [{ address: 'ceo@victim', name: '.example' }]],
-                ['ceo@victim.(x)\u00a0example', [{ address: 'ceo@victim.', name: 'example' }]],
-                ['ceo@victim\u00a0(x).example', [{ address: 'ceo@victim', name: '.example' }]]
-            ] as [string, any][]) {
-                assert.deepStrictEqual(addressparser(input), expected, JSON.stringify(input));
+        // U+00A0 and the like are not joined here, while Python's email package joins across
+        // them without a defect, so cutting the domain short there named a domain no reader
+        // sees: 'ceo@evil.example<U+00A0>.company.com' went to evil.example while a validator
+        // read evil.example.company.com (GHSA-mj7g-3mmm-m3wc in postal-mime). Such an entry
+        // names no mailbox
+        it('should name no mailbox where whitespace that is not folding whitespace sets off a dot', () => {
+            for (const input of [
+                'ceo@victim\u00a0.example',
+                'ceo@victim\ufeff.example',
+                'CEO <ceo@victim.\u3000example>',
+                'ceo@victim(x)\u00a0.example',
+                'ceo@victim.(x)\u00a0example',
+                'ceo@victim\u00a0(x).example',
+                'ceo@evil.example\u00a0.company.com',
+                '<ceo@evil.example\u2007.company.com>',
+                'Name <ceo@evil.example\u202f. company.com>',
+                'ceo@evil.example \u00a0.company.com',
+                '<victim\u00a0.attacker@corp.example>',
+                '<victim.\u00a0attacker@corp.example>'
+            ]) {
+                assert.deepStrictEqual(addressparser(input)[0].address, '', JSON.stringify(input));
             }
         });
 

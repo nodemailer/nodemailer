@@ -822,6 +822,7 @@ function _recoverAddrSpec(data: { address: string; text: string }): boolean {
     }
 
     let address: string;
+    let splitAtDot = false;
     let rest: string[];
 
     const quoted = data.address.match(QUOTED_LOCAL_ADDR);
@@ -857,6 +858,13 @@ function _recoverAddrSpec(data: { address: string; text: string }): boolean {
             return false;
         }
 
+        // ASCII whitespace beside a dot was joined by _collapseAtSpacing, so a dot left at
+        // the edge of the address or of a piece beside it was set off by U+00A0 or the like,
+        // which Python's email package joins across without a defect while the split here
+        // cut the domain or the local part short: '<ceo@evil.example<U+00A0>.company.com>'
+        // went to evil.example (GHSA-mj7g-3mmm-m3wc in postal-mime, which shares this parser)
+        splitAtDot = _dotAtEdge(parts[addrIndex], parts.slice(0, addrIndex).join(' '), parts.slice(addrIndex + 1).join(' '));
+
         address = parts.splice(addrIndex, 1)[0];
         rest = parts;
     }
@@ -867,7 +875,45 @@ function _recoverAddrSpec(data: { address: string; text: string }): boolean {
         .filter(part => part)
         .join(' ');
 
-    return rest.some(part => part !== address && part.indexOf('@') >= 0);
+    return splitAtDot || rest.some(part => part !== address && part.indexOf('@') >= 0);
+}
+
+/**
+ * Whether two stretches of text, the whitespace between them aside, would join into one
+ * dot-atom: a dot at the edge of one of them with an atom on its other side, and an atom at
+ * the edge of the other
+ *
+ * @param left The stretch in front, '' if none
+ * @param right The stretch behind, '' if none
+ * @return true if a reader joining across the whitespace reads one local part or domain
+ */
+function _dotJoins(left: string, right: string): boolean {
+    left = left.trimEnd();
+    right = right.trimStart();
+    if (!left || !right) {
+        return false;
+    }
+    const leftEnd = left.charCodeAt(left.length - 1);
+    const rightStart = right.charCodeAt(0);
+    if (leftEnd === 0x2e) {
+        const beyond = left.slice(0, -1).trimEnd();
+        return beyond !== '' && _isAtextCode(beyond.charCodeAt(beyond.length - 1)) && _isAtextCode(rightStart);
+    }
+    const beyond = right.slice(1).trimStart();
+    return rightStart === 0x2e && beyond !== '' && _isAtextCode(beyond.charCodeAt(0)) && _isAtextCode(leftEnd);
+}
+
+/**
+ * Whether a dot sits where an address was cut off from the text beside it, so that a reader
+ * joining across the whitespace there reads a longer local part or domain
+ *
+ * @param address The address
+ * @param before Text right in front of it, '' if none
+ * @param after Text right behind it, '' if none
+ * @return true if either side joins the address, see _dotJoins
+ */
+function _dotAtEdge(address: string, before: string, after: string): boolean {
+    return _dotJoins(before, address) || _dotJoins(address, after);
 }
 
 /**
@@ -1392,6 +1438,9 @@ function _handleAddress(tokens: TokenList, from: number, to: number): MailboxAdd
                 // '"victim"."attacker"@corp.example' are victim.attacker to a reader and
                 // attacker here. A quoted name that ends in a dot is just a name
                 noMailbox = noMailbox || (i > 0 && data.textEndsDot[i - 1]);
+                // and the same for the domain: a run behind it that did not join across the
+                // whitespace in between, as only folding whitespace joins
+                noMailbox = noMailbox || _dotAtEdge(candidates[i], '', i + 1 < data.text.length && !data.textWasQuoted[i + 1] ? data.text[i + 1] : '');
                 addressRun = i;
                 data.address = [quotedLocal || candidates[i]];
                 data.text.splice(i, 1);
@@ -1429,6 +1478,10 @@ function _handleAddress(tokens: TokenList, from: number, to: number): MailboxAdd
                             // opens this one, as for the strict tier above
                             const before = part.slice(0, at).trimEnd();
                             noMailbox = noMailbox || before.endsWith('.') || (!before && i > 0 && data.textEndsDot[i - 1]);
+                            // and a dot right behind it, in this run or the next, as for the domain above
+                            const after = part.slice(at + match[0].length).trimStart();
+                            const nextRun = i + 1 < data.text.length && !data.textWasQuoted[i + 1] ? data.text[i + 1] : '';
+                            noMailbox = noMailbox || _dotAtEdge(data.address[0], '', after || nextRun);
                         }
                     }
 
