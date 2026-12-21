@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## [10.6.10](https://github.com/nodemailer/nodemailer/compare/v10.6.9...v10.6.10) (2026-12-21)
+
+
+### Bug Fixes
+
+* **addressparser:** keep an entry that names no mailbox out of the next entry's name ([1ccee5d](https://github.com/nodemailer/nodemailer/commit/1ccee5d6dfbeb0c3f0a847c963defc1f2da4cecb))
+* **addressparser:** name no mailbox where a Unicode space sets off a dot of the address ([762b35c](https://github.com/nodemailer/nodemailer/commit/762b35c2ab2c323e5bf7ec4a4d9a977de330fdbc))
+
 ## [10.6.9](https://github.com/nodemailer/nodemailer/compare/v10.6.8...v10.6.9) (2026-12-21)
 
 
