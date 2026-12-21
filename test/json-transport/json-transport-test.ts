@@ -159,8 +159,8 @@ describe('JSON Transport Tests', () => {
                 // the serialized message used to carry the bare 'a@evil.com@good.com' while the
                 // envelope carried the quoted form, so a consumer of the JSON was handed back
                 // the ambiguous address the rest of the library had already resolved
-                from: 'a@evil.com@good.com',
-                to: 'b@evil.com@good.com',
+                from: { address: 'a@evil.com@good.com' },
+                to: { address: 'b@evil.com@good.com' },
                 subject: 'addresses',
                 text: 'hello'
             },
@@ -195,9 +195,9 @@ describe('JSON Transport Tests', () => {
             {
                 // a custom envelope used to reach the transport unnormalized, so it kept the
                 // ambiguous form while the header carried the quoted one
-                envelope: { from: 'a@evil.com@good.com', to: ['b@evil.com@good.com'] },
-                from: 'a@evil.com@good.com',
-                to: 'b@evil.com@good.com',
+                envelope: { from: { address: 'a@evil.com@good.com' }, to: [{ address: 'b@evil.com@good.com' }] },
+                from: { address: 'a@evil.com@good.com' },
+                to: { address: 'b@evil.com@good.com' },
                 subject: 'envelope',
                 text: 'hello'
             },

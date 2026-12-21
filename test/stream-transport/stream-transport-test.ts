@@ -19,7 +19,7 @@ describe('Stream Transport Tests', { timeout: 10000 }, () => {
         let client = new StreamTransport();
         // a custom envelope used to reach the transport unnormalized, so it kept the
         // ambiguous form while the header carried the quoted one
-        let envelope = { from: 'a@evil.com@good.com', to: ['b@evil.com@good.com'] };
+        let envelope = { from: { address: 'a@evil.com@good.com' }, to: [{ address: 'b@evil.com@good.com' }] };
 
         client.send(
             {

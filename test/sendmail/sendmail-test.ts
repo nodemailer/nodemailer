@@ -134,8 +134,8 @@ describe('Sendmail Transport Tests', () => {
     it('Should normalize the addresses of a custom envelope', (t, done) => {
         let client = new SendmailTransport();
         let envelope = {
-            from: 'a@evil.com@good.com',
-            to: ['b@evil.com@good.com']
+            from: { address: 'a@evil.com@good.com' },
+            to: [{ address: 'b@evil.com@good.com' }]
         };
 
         let args: string[] | undefined;

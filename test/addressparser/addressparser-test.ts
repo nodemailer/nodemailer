@@ -118,7 +118,6 @@ describe('#addressparser', () => {
             '[ ( ] <victim@good.com> ) <evil@evil.com>',
             'x [(<victim@good.com>)] evil@evil.com',
             '["] <victim@good.com> ["] <evil@evil.com>',
-            'Name[x<evil@evil.com>]<victim@good.com>',
             // an "@" in front of the "[" opens a literal, which still must not hide them
             'Name @[ ( ] <victim@good.com> ) <evil@evil.com>',
             '@[ ( ] <victim@good.com> ) <evil@evil.com>',
@@ -132,6 +131,9 @@ describe('#addressparser', () => {
             assert.strictEqual(result.length, 1, input);
             assert.strictEqual(result[0].address, 'evil@evil.com', input);
         }
+
+        // the '<' is read, so this is two angle-addrs in one entry, which name no mailbox
+        assert.strictEqual(addressparser('Name[x<evil@evil.com>]<victim@good.com>')[0].address, '');
     });
 
     it('should not open an address literal after an "@" inside a quoted string or a comment', () => {
@@ -343,13 +345,14 @@ describe('#addressparser', () => {
         assert.deepStrictEqual(addressparser(input), expected);
     });
 
-    // should not change an invalid email to valid email
+    // an unquoted '@' is no part of a local part, so readers split the address at different
+    // '@' and the entry names no mailbox (GHSA-x4pp-6hmm-9gm8)
     it('should handle invalid email address correctly', () => {
         let input = 'name@address.com@address2.com';
         let expected = [
             {
-                name: '',
-                address: 'name@address.com@address2.com'
+                name: 'name@address.com@address2.com',
+                address: ''
             }
         ];
         assert.deepStrictEqual(addressparser(input), expected);
@@ -571,9 +574,7 @@ describe('#addressparser', () => {
     it('should handle double @ (malformed)', () => {
         let input = 'user@@example.com';
         let result: any = addressparser(input);
-        assert.strictEqual(result.length, 1);
-        // Parser is lenient and accepts this
-        assert.ok(result[0].address.includes('@@'));
+        assert.deepStrictEqual(result, [{ address: '', name: 'user@@example.com' }]);
     });
 
     it('should handle address with only name, no email', () => {
@@ -1955,7 +1956,7 @@ describe('#addressparser', () => {
         // good.com (GHSA-2rr7-3r8j-j22f), so the entry names no mailbox
         it('should leave whitespace beside one of several "@" alone', () => {
             assert.deepStrictEqual(addressparser('<x@evil.com @good.com>'), [{ address: '', name: '<x@evil.com @good.com>' }]);
-            assert.deepStrictEqual(addressparser('<"a" @b.com @c.com>'), [{ address: '"a" @b.com @c.com', name: '' }]);
+            assert.deepStrictEqual(addressparser('<"a" @b.com @c.com>'), [{ address: '', name: '<"a" @b.com @c.com>' }]);
         });
 
         it('should not join whitespace inside a quoted string', () => {
@@ -2356,6 +2357,175 @@ describe('#addressparser', () => {
                 ['user.name@example.com', [{ address: 'user.name@example.com', name: '' }]]
             ] as [string, any][]) {
                 assert.deepStrictEqual(addressparser(input), expected, input);
+            }
+        });
+    });
+
+    // A second angle-addr after the mailbox became its display name, so the envelope went to the
+    // first domain while a validator reading the end of the string or its last '@' approved the
+    // second (GHSA-88gx-fmgj-xx9h, the angle-addr form of GHSA-2rr7-3r8j-j22f)
+    describe('A second angle-addr after the mailbox', () => {
+        it('should name no mailbox for a second angle-addr holding an "@", closed or not', () => {
+            for (const input of [
+                '<a@evil.com> <@company.com',
+                '<a@evil.com> <@company.com>',
+                'Name <a@evil.com> <b@company.com',
+                'Name <a@evil.com> <b@company.com>',
+                'Name <a@evil.com><b@company.com>',
+                '<a@evil.com> <> <b@company.com>',
+                '<a@evil.com> <x(@company.com',
+                '<a@evil.com> <a@evil.com(@company.com)>',
+                '<a@evil.com> <(x) b@company.com>'
+            ]) {
+                assert.deepStrictEqual(addressparser(input), [{ address: '', name: input.replace(/\s+/g, ' ') }], JSON.stringify(input));
+            }
+        });
+
+        it('should keep the same mailbox written twice, and a second angle-addr with no "@"', () => {
+            for (const [input, expected] of [
+                ['<a@example.com> <a@example.com>', [{ address: 'a@example.com', name: '' }]],
+                ['Name <a@example.com> <a@example.com>', [{ address: 'a@example.com', name: 'Name a@example.com' }]],
+                ['<a@example.com> <foo>', [{ address: 'a@example.com', name: 'foo' }]],
+                ['<a@example.com> <>', [{ address: 'a@example.com', name: '' }]],
+                [
+                    '<a@example.com>, <b@example.com>',
+                    [
+                        { address: 'a@example.com', name: '' },
+                        { address: 'b@example.com', name: '' }
+                    ]
+                ]
+            ] as [string, any][]) {
+                assert.deepStrictEqual(addressparser(input), expected, input);
+            }
+        });
+    });
+
+    // A line break is folding whitespace only when SP or HTAB follows it, and a control
+    // character was left out of the value. Joining the domain across either named a domain a
+    // reader of the header never sees, which ends the field at the bare line break or keeps the
+    // control character (GHSA-x4pp-6hmm-9gm8)
+    describe('Line breaks and control characters inside an address', () => {
+        it('should name no mailbox where a bare line break or a control character sits inside the address', () => {
+            for (const input of [
+                'victim@example.com\r\n.attacker.net',
+                'victim@example.com\n.attacker.net',
+                'victim@example.com\r.attacker.net',
+                'victim@example.com\r\n\r\n.attacker.net',
+                // a blank line is no fold, it ends the header block
+                'victim@example.com\r\n\r\n .attacker.net',
+                'victim@example.com\n\n .attacker.net',
+                'victim@example.com \u0000.attacker.net',
+                'victim@example.com\u0000.attacker.net',
+                'victim@example.com\u0001.attacker.net',
+                'victim@example.com\u000b.attacker.net',
+                'victim@example.com\u001f.attacker.net',
+                'victim@exam\u0000ple.com',
+                'victim.\nattacker@corp.example',
+                'victim\u0000.attacker@corp.example',
+                'Name victim@example.com\n.attacker.net',
+                '<victim@example.com\n.attacker.net>',
+                '<victim@example.com\u0000.attacker.net>',
+                'Name <victim@example.com\r\n.attacker.net>',
+                '<victim.\nattacker@corp.example>',
+                // the address is taken out of a run that holds more than the addr-spec
+                'victim.(x)\r\nattacker@corp.example\u00a0x'
+            ]) {
+                const parsed = addressparser(input);
+                assert.strictEqual(parsed.length, 1, JSON.stringify(input));
+                assert.strictEqual((parsed[0] as { address: string }).address, '', JSON.stringify(input));
+                // the control characters stay out of the name, as they stay out of any value
+                assert.ok(!/[\x00-\x1f]/.test((parsed[0] as { name: string }).name), JSON.stringify(input));
+            }
+        });
+
+        it('should name no mailbox where a dot join beside a comment would cross a bare line break or a control character', () => {
+            // left unjoined, the dot-led run became the name and the mail went to the first
+            // domain, while a validator reading the end of the string saw the second
+            for (const input of [
+                'victim@example.com\r\n(x).attacker.net',
+                'victim@example.com(x)\n.attacker.net',
+                'victim@example.com(x)\u0000.attacker.net',
+                // inside the comment the join crosses
+                'a@evil.com(\n).company.com',
+                'a@evil.com(x\ny).company.com',
+                'a@evil.com(\u0000).company.com',
+                'a@evil.com (\n) .company.com',
+                'victim(\n).attacker@corp.example'
+            ]) {
+                const parsed = addressparser(input);
+                assert.strictEqual(parsed.length, 1, JSON.stringify(input));
+                assert.strictEqual((parsed[0] as { address: string }).address, '', JSON.stringify(input));
+            }
+        });
+
+        it('should still join a domain across a fold', () => {
+            for (const input of [
+                'victim@example.com\r\n .attacker.net',
+                'victim@example.com\n\t.attacker.net',
+                'victim@example.com\r\n (x).attacker.net',
+                'victim@example.com(x)\r\n .attacker.net',
+                '<victim@example.com\r\n .attacker.net>'
+            ]) {
+                assert.strictEqual((addressparser(input)[0] as { address: string }).address, 'victim@example.com.attacker.net', JSON.stringify(input));
+            }
+        });
+
+        it('should keep line breaks and control characters at the edges and in names', () => {
+            for (const [input, expected] of [
+                ['a@example.com\n', [{ address: 'a@example.com', name: '' }]],
+                ['\r\na@example.com\r\n', [{ address: 'a@example.com', name: '' }]],
+                ['a@example.com\u0000', [{ address: 'a@example.com', name: '' }]],
+                ['Foo\nBar <a@example.com>', [{ address: 'a@example.com', name: 'Foo Bar' }]],
+                ['"Foo\u0000Bar" <a@example.com>', [{ address: 'a@example.com', name: 'FooBar' }]],
+                ['a@example.com (x\ny)', [{ address: 'a@example.com', name: 'x y' }]],
+                [
+                    'a@example.com,\nb@example.com',
+                    [
+                        { address: 'a@example.com', name: '' },
+                        { address: 'b@example.com', name: '' }
+                    ]
+                ]
+            ] as [string, any][]) {
+                assert.deepStrictEqual(addressparser(input), expected, JSON.stringify(input));
+            }
+        });
+    });
+
+    // An unquoted '@' is no part of a local part. Split at the last '@', 'a@b.com@c.com' went to
+    // c.com while a reader taking the first '@' approved b.com, and with a backslash, which
+    // escapes nothing outside quotes, Python's email package reads a@b.com (GHSA-x4pp-6hmm-9gm8)
+    describe('An unquoted "@" in the local part', () => {
+        it('should name no mailbox', () => {
+            for (const input of [
+                'victim@example.com\\@attacker.net',
+                'a@b.com@c.com',
+                'a@@c.com',
+                '<a@b.com@c.com>',
+                'Name <a@b.com\\@c.com>',
+                '(x)a@b.com@c.com',
+                '"a"@b.com@c.com',
+                'a.b@c.com@d.com',
+                'Name a@b.com@c.com',
+                'G: a@b.com@c.com;',
+                'x@[ @good.com'
+            ]) {
+                const parsed = addressparser(input, { flatten: true });
+                assert.strictEqual(parsed.length, 1, input);
+                assert.strictEqual(parsed[0].address, '', input);
+            }
+        });
+
+        it('should keep an "@" inside a quoted local part or a domain literal', () => {
+            for (const [input, address] of [
+                ['"a@b"@c.com', '"a@b"@c.com'],
+                ['<"a@b.com"@c.com>', '"a@b.com"@c.com'],
+                ['"a\\"@b"@c.com', '"a\\"@b"@c.com'],
+                ['a@[x@evil.com]', 'a@[x@evil.com]'],
+                ['<a@[x@evil.com]>', 'a@[x@evil.com]'],
+                ['<@route.example:a@b.com>', 'a@b.com'],
+                ['a@b.com a@b.com', 'a@b.com']
+            ]) {
+                assert.strictEqual(addressparser(input, { flatten: true })[0].address, address, input);
             }
         });
     });

@@ -1512,6 +1512,19 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             );
         });
 
+        it('should not deliver to the first of two angle-addrs or across a bare line break (GHSA-88gx-fmgj-xx9h, GHSA-x4pp-6hmm-9gm8)', () => {
+            for (const to of [
+                '<a@evil.com> <@company.com',
+                'Name <a@evil.com> <b@company.com>',
+                'victim@example.com\r\n.attacker.net',
+                'victim@example.com \u0000.attacker.net',
+                'victim@example.com\u0001.attacker.net'
+            ]) {
+                const envelope = new MimeNode().setHeader({ from: 'from@example.com', to }).getEnvelope();
+                assert.deepStrictEqual(envelope.to, [], JSON.stringify(to));
+            }
+        });
+
         it('should not let an own __proto__ key of an address inject an envelope recipient', () => {
             // the address is rewritten into a copy, and an own "__proto__" key used to make
             // that copy inherit `group`, which _convertAddresses walks straight into the
@@ -1593,11 +1606,22 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             });
         });
 
-        it('should still normalize an explicit envelope that carries a quoted local part (security)', () => {
-            assert.deepStrictEqual(new MimeNode().setEnvelope({ from: 'a@evil.com@good.com', to: ['b@evil.com@good.com'] }).getEnvelope(), {
-                from: '"a@evil.com"@good.com',
-                to: ['"b@evil.com"@good.com']
+        it('should name no address for an explicit envelope string with an unquoted second "@" (security)', () => {
+            // readers split it at different '@', see GHSA-x4pp-6hmm-9gm8
+            assert.deepStrictEqual(new MimeNode().setEnvelope({ from: 'a@evil.com@good.com', to: ['b@evil.com@good.com', 'c@example.com'] }).getEnvelope(), {
+                from: false,
+                to: ['c@example.com']
             });
+        });
+
+        it('should still quote the local part of an explicit envelope address object (security)', () => {
+            assert.deepStrictEqual(
+                new MimeNode().setEnvelope({ from: { address: 'a@evil.com@good.com' }, to: [{ address: 'b@evil.com@good.com' }] } as any).getEnvelope(),
+                {
+                    from: '"a@evil.com"@good.com',
+                    to: ['"b@evil.com"@good.com']
+                }
+            );
         });
     });
 
@@ -1784,14 +1808,16 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             let mb = new MimeNode();
 
             // an object and a string carrying the same address have to come back the same
-            assert.deepStrictEqual(mb._parseAddresses('a@evil.com@good.com'), [{ address: '"a@evil.com"@good.com', name: '' }]);
+            assert.deepStrictEqual(mb._parseAddresses('"a@evil.com"@good.com'), [{ address: '"a@evil.com"@good.com', name: '' }]);
             assert.deepStrictEqual(mb._parseAddresses([{ address: 'a@evil.com@good.com' }]), [{ address: '"a@evil.com"@good.com', name: '' }]);
+            // unquoted, readers split it at different '@', so the string names no mailbox
+            assert.deepStrictEqual(mb._parseAddresses('a@evil.com@good.com'), [{ address: '', name: 'a@evil.com@good.com' }]);
         });
 
         it('should normalize the addresses of a parsed group', () => {
             let mb = new MimeNode();
 
-            assert.deepStrictEqual(mb._parseAddresses('Team: a@evil.com@good.com, b@example.com;'), [
+            assert.deepStrictEqual(mb._parseAddresses('Team: "a@evil.com"@good.com, b@example.com;'), [
                 {
                     name: 'Team',
                     group: [
