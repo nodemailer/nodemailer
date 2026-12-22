@@ -13,8 +13,8 @@ the supported way to receive security updates.
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 10.x    | :white_check_mark: |
-| < 10.0  | :x:                |
+| 11.x    | :white_check_mark: |
+| < 11.0  | :x:                |
 
 If you are on an older major, please upgrade. See the migration notes at
 <https://nodemailer.com/> before updating.
@@ -96,6 +96,37 @@ These may still be valid bugs and may be considered through the normal issue
 tracker. Please coordinate before making any potentially exploitable details
 public. Classification as a bug does not guarantee a fix or a particular
 priority.
+
+### The HTTP Client for URL Content
+
+Nodemailer includes a small HTTP client that loads message content (`href`) and
+OAuth2 tokens from URLs the application chose, often on localhost or an internal
+network. It is not a general purpose HTTP client, and it is not meant to be used
+as one.
+
+It makes these promises, and breaking one is a security issue:
+
+- Request headers, credentials in the URL and TLS settings are used only for the
+  origin (scheme, host and port) of the URL they were given for, not for another
+  origin a redirect leads to.
+- TLS certificates are validated, unless the application turned that off for the
+  origin.
+- Only `http:` and `https:` URLs are requested.
+- A response can neither exceed the size limit nor keep Nodemailer waiting for
+  the server past the time limits.
+- `disableUrlAccess` stops every request for message content.
+
+The following is not promised, and not a vulnerability:
+
+- Filtering destinations. Localhost, private addresses and cloud metadata
+  addresses are requested like any other, also after a redirect.
+- Safety with a URL chosen by an untrusted user. Set `disableUrlAccess`, or fetch
+  the content in the application and pass it as `content`.
+- Trust in the content. What the server, or the server it redirects to, returns
+  goes into the message.
+- Secrecy or integrity of requests to plain `http:` URLs.
+- Features of a general HTTP client, such as cookies, proxies, caching,
+  authentication schemes or full coverage of the HTTP specifications.
 
 ## Triage and Disclosure
 
