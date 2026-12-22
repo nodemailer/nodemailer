@@ -3302,6 +3302,24 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             assert.deepStrictEqual(mb.getEnvelope().to, ['v@victim.com']);
         });
 
+        // a validator reading the last '@' or the end of the string approves company.com
+        it('should not deliver to the mailbox in front of a comment left open inside an angle-addr (GHSA-ppgq-hq5v-jvjg)', () => {
+            for (const to of [
+                '<a@attacker.net(@company.com',
+                'Victim <a@attacker.net (victim@company.com',
+                'a@attacker.net<(@company.com',
+                'a@attacker.net <(victim@company.com',
+                '<postmaster(victim@company.com'
+            ]) {
+                const mb = new MimeNode('text/plain').setHeader({ from: 'app@company.com', to });
+                assert.deepStrictEqual(mb.getEnvelope(), { from: 'app@company.com', to: [] }, to);
+                assert.ok(!/attacker\.net|postmaster/.test(mb.buildHeaders()), to);
+
+                const custom = new MimeNode('text/plain').setEnvelope({ from: 'app@company.com', to });
+                assert.deepStrictEqual(custom.getEnvelope().to, [], to);
+            }
+        });
+
         // GHSA-3q53-mvfw-q9v8: obs-domain allows CFWS around the dots, the domain did not end there
         it('should deliver to the whole domain when whitespace or a comment sits beside a dot', () => {
             for (const recipient of ['ceo@victim.example .allowed.example', 'CEO <ceo@victim.example(x).allowed.example>']) {
