@@ -2392,6 +2392,27 @@ describe('#addressparser', () => {
             }
         });
 
+        // the comment is dropped, so the '@' a validator reads at the end of the string is gone (GHSA-ppgq-hq5v-jvjg)
+        it('should name no mailbox for an unclosed comment holding an "@" inside an angle-addr', () => {
+            for (const input of [
+                '<a@attacker.net(@company.com',
+                'Victim <a@attacker.net (victim@company.com',
+                'a@attacker.net<(@company.com',
+                'a@attacker.net <(victim@company.com',
+                '<postmaster(victim@company.com',
+                '<a@attacker.net(x)(@company.com',
+                '<a@attacker.net((x)@company.com',
+                '<a@attacker.net(x\\)@company.com',
+                'G: <a@attacker.net(@company.com'
+            ]) {
+                const parsed = addressparser(input, { flatten: true });
+                assert.deepStrictEqual(parsed, [{ address: '', name: input.replace('G: ', '') }], input);
+            }
+            // closed, or with no '@' in it, the comment hides no second domain
+            assert.strictEqual(addressparser('<a@example.com(x@y)>')[0].address, 'a@example.com');
+            assert.strictEqual(addressparser('<a@example.com(x')[0].address, 'a@example.com');
+        });
+
         it('should keep the same mailbox written twice, and a second angle-addr with no "@"', () => {
             for (const [input, expected] of [
                 ['<a@example.com> <a@example.com>', [{ address: 'a@example.com', name: '' }]],

@@ -936,8 +936,12 @@ function _dotAtEdge(address: string, before: string, after: string): boolean {
  * front of any quoted string, are a route and are dropped, as long as a mailbox with an '@'
  * of its own follows.
  *
+ * A comment left open runs to the end of the entry, so an '@' in it is what a validator reading
+ * the last '@' or the end of the string takes for the domain: '<a@evil.com(@company.com' went to
+ * evil.com (GHSA-ppgq-hq5v-jvjg). It is reported as ambiguous, as one outside the brackets is.
+ *
  * @param address Contents of the angle brackets
- * @return The address with the comments removed, and the text of the comments
+ * @return The address with the comments removed, the text of the comments, and whether readers disagree on the mailbox
  */
 function _stripAddressComments(address: string): { address: string; comments: string[]; ambiguous: boolean } {
     const comments: string[] = [];
@@ -1057,6 +1061,7 @@ function _stripAddressComments(address: string): { address: string; comments: st
     if (depth) {
         // an unterminated comment runs to the end of the address
         comments.push(comment.trim());
+        ambiguous = ambiguous || comment.indexOf('@') >= 0;
     }
 
     return { address: result.trim(), comments: comments.filter(text => text), ambiguous };
