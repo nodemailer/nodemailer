@@ -128,6 +128,30 @@ describe('MailMessage Tests', () => {
 
             assert.strictEqual(message.data.disableFileAccess, false);
         });
+
+        it('should not take an access flag or a limit from a polluted prototype (GHSA-cmwp-c7pw-77gh)', () => {
+            const flags = { disableFileAccess: true, disableUrlAccess: true, maxRecipients: 5 };
+            const cases: [any, any, any][] = [
+                [{}, {}, flags],
+                [{}, flags, {}],
+                [undefined, flags, {}],
+                [flags, {}, {}],
+                [Object.create(flags), {}, {}]
+            ];
+            const polluted: any = Object.prototype;
+            polluted.disableFileAccess = polluted.disableUrlAccess = false;
+            polluted.maxRecipients = 0;
+            try {
+                for (const [options, defaults, data] of cases) {
+                    const { disableFileAccess, disableUrlAccess, maxRecipients } = new MailMessage({ options, _defaults: defaults } as any, data).data;
+                    assert.deepStrictEqual({ disableFileAccess, disableUrlAccess, maxRecipients }, flags);
+                }
+            } finally {
+                delete polluted.disableFileAccess;
+                delete polluted.disableUrlAccess;
+                delete polluted.maxRecipients;
+            }
+        });
     });
 
     describe('releaseStreams', () => {

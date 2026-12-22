@@ -105,6 +105,13 @@ type MailDataBag = { [key: string]: any };
 // toString or constructor.
 const hasOwn = (obj: object, key: string): boolean => Object.prototype.hasOwnProperty.call(obj, key);
 
+// The transporter options may be an instance of a class or inherit from other options, so an
+// inherited key counts. What sits on Object.prototype was not set by anyone who configured the
+// transporter, and a polluted `disableFileAccess: false` there would open the sandbox that the
+// message or the defaults closed (GHSA-cmwp-c7pw-77gh)
+const isSet = (options: { [key: string]: any }, key: string): boolean =>
+    hasOwn(options, key) || (key in options && options[key] !== (Object.prototype as { [key: string]: any })[key]);
+
 // a shallow copy of an attachment or alternative entry, so the message can rewrite its fields.
 // Anything that is not a plain entry, such as a stray Buffer or stream, is passed on as it is
 const copyEntry = (entry: unknown): unknown =>
@@ -156,7 +163,7 @@ export default class MailMessage<T = SentMessageInfo> {
 
         // force specific keys from transporter options
         ['disableFileAccess', 'disableUrlAccess', 'normalizeHeaderKey', 'maxRecipients'].forEach(key => {
-            if (key in options) {
+            if (isSet(options, key)) {
                 (this.data as MailDataBag)[key] = (options as { [key: string]: unknown })[key];
             }
         });
@@ -168,7 +175,7 @@ export default class MailMessage<T = SentMessageInfo> {
         // sandbox back off. Closing is one way here, same as in resolveContent below: either
         // side may switch a flag on, neither can switch off what the other closed.
         (['disableFileAccess', 'disableUrlAccess'] as const).forEach(key => {
-            if (!(key in options) && hasOwn(defaults, key)) {
+            if (!isSet(options, key) && hasOwn(defaults, key)) {
                 this.data[key] = this.data[key] || defaults[key];
             }
         });
