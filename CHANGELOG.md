@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## [10.6.11](https://github.com/nodemailer/nodemailer/compare/v10.6.10...v10.6.11) (2026-12-22)
+
+
+### Bug Fixes
+
+* **addressparser:** refuse an angle-addr with an unclosed comment that holds another address ([57eafda](https://github.com/nodemailer/nodemailer/commit/57eafdae92f5b08b12707490ab56843cc5f25a0f))
+
 ## [10.6.10](https://github.com/nodemailer/nodemailer/compare/v10.6.9...v10.6.10) (2026-12-21)
 
 
