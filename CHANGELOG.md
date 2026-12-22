@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## [11.1.0](https://github.com/nodemailer/nodemailer/compare/v11.0.2...v11.1.0) (2026-12-22)
+
+
+### Features
+
+* reduce the HTTP client to what loading content and tokens needs ([493d880](https://github.com/nodemailer/nodemailer/commit/493d8809ff0a8e3d3f3506278e17bb7ca85b5d62))
+
+
+### Bug Fixes
+
+* keep URL credentials out of attachment filenames and resolved messages ([089bdcc](https://github.com/nodemailer/nodemailer/commit/089bdcc72bc885bdff107eb33b15afa835754b8b))
+
 ## [11.0.2](https://github.com/nodemailer/nodemailer/compare/v11.0.1...v11.0.2) (2026-12-22)
 
 
