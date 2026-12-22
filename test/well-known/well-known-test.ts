@@ -57,6 +57,24 @@ describe('Well-Known Services Tests', () => {
             });
         });
 
+        it('Should find GMX.com by its domain', () => {
+            assert.deepStrictEqual(wellKnown('test@gmx.com'), {
+                description: 'GMX Mail',
+                host: 'mail.gmx.com',
+                port: 587
+            });
+        });
+
+        it('Should find GMX Germany by its gmx.net and gmx.de domains', () => {
+            const expected = {
+                description: 'GMX Mail (Germany)',
+                host: 'mail.gmx.net',
+                port: 587
+            };
+            assert.deepStrictEqual(wellKnown('test@gmx.net'), expected);
+            assert.deepStrictEqual(wellKnown('test@gmx.de'), expected);
+        });
+
         it('Should find no match', () => {
             assert.strictEqual(wellKnown('zzzzzz'), false);
         });
