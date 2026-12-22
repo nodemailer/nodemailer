@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## [11.0.2](https://github.com/nodemailer/nodemailer/compare/v11.0.1...v11.0.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **fetch:** do not count the time a slow reader takes against the time limits ([8974a1f](https://github.com/nodemailer/nodemailer/commit/8974a1f43c2036aad917943123f5c171cc2d7f62))
+* take OAuth2 tokens and test accounts only from the endpoint itself ([c4e35c5](https://github.com/nodemailer/nodemailer/commit/c4e35c592c7a48f1116014b985e6b465914a85da))
+
 ## [11.0.1](https://github.com/nodemailer/nodemailer/compare/v11.0.0...v11.0.1) (2026-12-22)
 
 
