@@ -9,6 +9,7 @@ import https from 'node:https';
 import zlib from 'node:zlib';
 import { PassThrough } from 'node:stream';
 import type { AddressInfo, Socket } from 'node:net';
+import type { TLSSocket } from 'node:tls';
 
 // Assigned when the servers start listening. The ports are picked by the system, so a service
 // that happens to run on the developer's machine can not answer in place of the test server
@@ -822,6 +823,48 @@ describe('NMFetch credentials on redirect', { timeout: 10 * 1000 }, () => {
             assert.deepStrictEqual(servers.received, []);
         } finally {
             servers.close();
+        }
+    });
+
+    it('uses the TLS settings for the first origin only', async () => {
+        // GHSA-3p5m-c923-8vwg
+        const clientCertificates: boolean[] = [];
+        const listenTls = (handler: http.RequestListener): Promise<https.Server> =>
+            new Promise(resolve => {
+                const server = https.createServer({ ...httpsOptions, requestCert: true, rejectUnauthorized: false }, handler);
+                server.on('tlsClientError', () => clientCertificates.push(false));
+                server.listen(0, '127.0.0.1', () => resolve(server));
+            });
+        const target = await listenTls((req, res) => {
+            clientCertificates.push(Object.keys((req.socket as TLSSocket).getPeerCertificate()).length > 0);
+            res.end('target');
+        });
+        const targetPort = (target.address() as AddressInfo).port;
+        const origin = await listenTls((req, res) => {
+            const location = { '/other': `https://127.0.0.1:${targetPort}/`, '/same': '/done' }[req.url as string];
+            res.writeHead(location ? 302 : 200, location ? { Location: location } : {});
+            res.end('origin');
+        });
+        const url = `https://127.0.0.1:${(origin.address() as AddressInfo).port}`;
+        const fetch = (path: string, tls: object): Promise<void> =>
+            new Promise((resolve, reject) => {
+                const req = nmfetch(url + path, { tls });
+                req.on('error', reject);
+                req.on('end', resolve);
+                req.resume();
+            });
+        const settings = { rejectUnauthorized: false, key: httpsOptions.key, cert: httpsOptions.cert };
+
+        try {
+            await fetch('/same', settings);
+            assert.strictEqual(clientCertificates.length, 0);
+            // validation is on again, so the self-signed target is refused and gets no request
+            await assert.rejects(fetch('/other', settings), { code: 'EFETCH' });
+            assert.ok(!clientCertificates.includes(true));
+            assert.strictEqual(settings.rejectUnauthorized, false);
+        } finally {
+            origin.close();
+            target.close();
         }
     });
 

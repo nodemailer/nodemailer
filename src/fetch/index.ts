@@ -38,7 +38,7 @@ export interface FetchOptions {
     body?: Readable | Buffer | { [key: string]: any } | string | false | undefined;
     /** Content-Type header for the body, false leaves it out for a stream body */
     contentType?: string | false | undefined;
-    /** TLS settings, only the keys listed in TLS_OPTION_KEYS are used */
+    /** TLS settings, only the keys listed in TLS_OPTION_KEYS are used. Not used after a redirect to another origin */
     tls?: { [key: string]: any } | undefined;
     /** Socket inactivity timeout in milliseconds, defaults to 60000, 0 disables it */
     timeout?: number | undefined;
@@ -420,6 +420,10 @@ function nmfetch(url: string, options?: FetchOptions): FetchResponse {
                 redirectParsed.protocol !== parsed.protocol || redirectParsed.hostname !== parsed.hostname || fetchPort(redirectParsed) !== fetchPort(parsed);
             if (crossOrigin) {
                 options.headers = {};
+                // The TLS settings were given for the first origin as well: the target must not
+                // be shown the client certificate, nor be trusted by a private CA or without
+                // validation (GHSA-3p5m-c923-8vwg)
+                options.tls = undefined;
             }
 
             // this request is done with, release it so its socket and timeout do not
