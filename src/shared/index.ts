@@ -928,6 +928,27 @@ function resolveContentValue(data: { [key: string]: any }, key: string | number,
 }
 
 /**
+ * The file name for an attachment that was given none, the last segment of its path or URL.
+ * Recipients see it, so nothing but the path of a URL may end up in it: the user name, the
+ * password and the query can be secrets, and a host is no file name either
+ *
+ * @param source Path or URL the content is loaded from
+ * @returns File name, an empty string if the source has none
+ */
+export const getSourceFilename = (source?: string | false | null): string => {
+    let path = (source || '').toString();
+    const isUrl = /^\s*https?:[\\/]*/i.exec(path);
+    if (isUrl) {
+        path = path
+            .slice(isUrl[0].length)
+            .replace(/[?#][\s\S]*$/, '')
+            .replace(/^[^\\/]*/, '');
+    }
+    // a backslash separates as well, so a Windows path does not put the sender's directories in the headers
+    return (path.split(/[/\\]/).pop() as string).split('?').shift() as string;
+};
+
+/**
  * Copies properties from source objects to target objects
  */
 export const assign = function (...args: ({ [key: string]: any } | false | null | undefined)[]): { [key: string]: any } {

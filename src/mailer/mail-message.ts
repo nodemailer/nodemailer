@@ -244,7 +244,8 @@ export default class MailMessage<T = SentMessageInfo> {
                     // here, unlike for the defaults: it also skips the Object.prototype
                     // member names, and letting message data land a `toString` string on a
                     // node only buys a TypeError the first time something stringifies it.
-                    shared.copyOwnKeys(node, args[0][args[1]], key => key in node || ['content', 'path', 'href', 'raw'].includes(key));
+                    // What the content was loaded with is of no use any more and may hold credentials.
+                    shared.copyOwnKeys(node, args[0][args[1]], key => key in node || ['content', 'path', 'href', 'raw', 'httpHeaders', 'tls'].includes(key));
                 }
 
                 args[0][args[1]] = node;
@@ -279,9 +280,7 @@ export default class MailMessage<T = SentMessageInfo> {
         if (this.data.attachments && this.data.attachments.length) {
             this.data.attachments.forEach((attachment, i) => {
                 if (!attachment.filename) {
-                    // a backslash separates as well, so a Windows path does not put the sender's directories in the headers
-                    attachment.filename =
-                        ((attachment.path || attachment.href || '').split(/[/\\]/).pop() as string).split('?').shift() || 'attachment-' + (i + 1);
+                    attachment.filename = shared.getSourceFilename(attachment.path || attachment.href) || 'attachment-' + (i + 1);
                     if (attachment.filename.indexOf('.') < 0) {
                         attachment.filename += '.' + mimeFuncs.detectExtension(attachment.contentType);
                     }

@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import MailMessage from '../../src/mailer/mail-message.js';
@@ -299,6 +301,33 @@ describe('MailMessage content handling', () => {
     const hasHeader = (lines: string[], expected: string): boolean => lines.some(line => line.toLowerCase() === expected.toLowerCase());
 
     describe('resolveAll', () => {
+        it('should not keep what the content was loaded with', async () => {
+            const server = http.createServer((req, res) => res.end('content'));
+            await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+            try {
+                const info = await nodemailer.createTransport({ jsonTransport: true }).sendMail({
+                    from: 'sender@example.com',
+                    to: 'rcpt@example.com',
+                    attachments: [
+                        {
+                            href: 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/file.txt?sig=SECRET',
+                            httpHeaders: { authorization: 'Bearer SECRET' },
+                            tls: { passphrase: 'SECRET' },
+                            cid: 'kept'
+                        }
+                    ]
+                });
+                const message = info.message as string;
+                assert.ok(!message.includes('SECRET'), message);
+                const [attachment] = JSON.parse(message).attachments;
+                assert.strictEqual(attachment.filename, 'file.txt');
+                assert.strictEqual(attachment.cid, 'kept');
+                assert.strictEqual(Buffer.from(attachment.content, 'base64').toString(), 'content');
+            } finally {
+                server.close();
+            }
+        });
+
         it('should parse the address fields of the message data', (t, done) => {
             const message = new MailMessage(mailer, {
                 from: 'Sender <a@example.com>, second@example.com',

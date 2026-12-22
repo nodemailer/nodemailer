@@ -13,7 +13,7 @@ import MimeNode, {
 import * as mimeFuncs from '../mime-funcs/index.js';
 import * as errors from '../errors.js';
 import type { NodemailerError } from '../errors.js';
-import { parseDataURI, copyOwnKeys, type ParsedDataURI } from '../shared/index.js';
+import { parseDataURI, copyOwnKeys, getSourceFilename, type ParsedDataURI } from '../shared/index.js';
 import type { Readable } from 'node:stream';
 import type { OutgoingHttpHeaders } from 'node:http';
 
@@ -355,8 +355,7 @@ class MailComposer {
             if (attachment.filename) {
                 data.filename = attachment.filename;
             } else if (!isMessageNode && attachment.filename !== false) {
-                // a backslash separates as well, so a Windows path does not put the sender's directories in the headers
-                data.filename = ((attachment.path || attachment.href || '').split(/[/\\]/).pop() as string).split('?').shift() || 'attachment-' + (i + 1);
+                data.filename = getSourceFilename(attachment.path || attachment.href) || 'attachment-' + (i + 1);
                 if (data.filename.indexOf('.') < 0) {
                     data.filename += '.' + mimeFuncs.detectExtension(data.contentType);
                 }

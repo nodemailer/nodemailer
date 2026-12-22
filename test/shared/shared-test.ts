@@ -1669,4 +1669,28 @@ describe('resolveHostname deadline', { timeout: 10000 }, () => {
         assert.strictEqual(result!.cached, true);
         assert.strictEqual((result!.error as any).code, dns.TIMEOUT);
     });
+
+    describe('#getSourceFilename', () => {
+        for (const [source, expected] of [
+            ['https://example.com/files/report.pdf', 'report.pdf'],
+            ['https://example.com/report.pdf?sig=ab/SECRET', 'report.pdf'],
+            ['https://example.com/report.pdf#a/SECRET', 'report.pdf'],
+            ['https://user:SECRET@example.com', ''],
+            ['https://user:SECRET@example.com/', ''],
+            ['https://user:SECRET@example.com?a=/SECRET', ''],
+            [' HTTPS:\\\\user:SECRET@example.com', ''],
+            ['http:user:SECRET@example.com/a.txt', 'a.txt'],
+            ['https://example.com', ''],
+            ['/home/user/files/a.txt', 'a.txt'],
+            ['C:\\Users\\user\\a.txt', 'a.txt'],
+            ['./a#1.txt', 'a#1.txt'],
+            ['a.txt', 'a.txt'],
+            ['', ''],
+            [undefined, '']
+        ]) {
+            it('should name ' + JSON.stringify(source), () => {
+                assert.strictEqual(shared.getSourceFilename(source), expected);
+            });
+        }
+    });
 });

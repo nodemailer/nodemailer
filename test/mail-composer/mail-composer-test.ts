@@ -974,6 +974,17 @@ describe('MailComposer unit tests', () => {
             });
         });
 
+        it('should not put credentials of a URL into the default filename', () => {
+            const composer = new MailComposer({
+                attachments: [{ href: 'https://user:SECRET@example.com' }, { path: 'https://user:SECRET@example.com/a.pdf?sig=x/SECRET' }]
+            });
+            const { attached } = composer.getAttachments(false);
+            assert.deepStrictEqual(
+                attached.map(attachment => (attachment.filename as string).split('.')[0]),
+                ['attachment-1', 'a']
+            );
+        });
+
         it('should ignore attachment filename', (t, done) => {
             let data = {
                 text: 'abc',
