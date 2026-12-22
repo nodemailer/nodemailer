@@ -11,6 +11,7 @@ import * as base64 from '../base64/index.js';
 import { parseAddress } from '../addressparser/parser.js';
 import addressparser, { type Address } from '../addressparser/index.js';
 import nmfetch from '../fetch/index.js';
+import { redactUrl } from '../shared/url.js';
 import * as errors from '../errors.js';
 import type { NodemailerError, ResultCallback } from '../errors.js';
 import type { OutgoingHttpHeaders } from 'node:http';
@@ -1534,7 +1535,7 @@ class MimeNode {
             if (this._accessDisabled('disableUrlAccess')) {
                 contentStream = new PassThrough();
                 setImmediate(() => {
-                    const err: NodemailerError = new Error('Url access rejected for ' + content.href);
+                    const err: NodemailerError = new Error('Url access rejected for ' + redactUrl(content.href));
                     err.code = errors.EURLACCESS;
                     contentStream.emit('error', err);
                 });

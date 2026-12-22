@@ -2630,11 +2630,13 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             let mb = new MimeNode('text/plain', {
                 disableUrlAccess: true
             }).setContent({
-                href: 'http://localhost:' + port
+                href: 'http://user:secret@localhost:' + port + '/file?sig=secret'
             });
 
             mb.build((err, msg) => {
                 assert.ok(err);
+                // neither credentials nor a signature may reach a log
+                assert.strictEqual(err.message, 'Url access rejected for http://localhost:' + port + '/file');
                 // pin the layer: disableUrlAccess is refused here, an unusable scheme is
                 // refused by nmfetch and reports EFETCH instead
                 assert.strictEqual(err.code, 'EURLACCESS');

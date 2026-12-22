@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import * as urllib from '../../src/shared/url.js';
 import * as shared from '../../src/shared/index.js';
-import Cookies from '../../src/fetch/cookies.js';
 
 describe('URL wrapper Tests', { timeout: 10 * 1000 }, () => {
     // hosts the legacy parser truncates (the rest becomes the path, so every one of these
@@ -225,20 +224,13 @@ describe('URL wrapper Tests', { timeout: 10 * 1000 }, () => {
         });
 
         it('should return an empty-string hostname (not null) for a host-less URL', () => {
-            // Cookies.set/match do `hostname.length` and `'.' + hostname`; a null here
-            // would throw. Legacy returned '' for these.
+            // legacy returned '' for these, and callers rely on it being a string
             assert.strictEqual(urllib.parse('direct:').hostname, '');
-        });
-
-        it('should not throw in Cookies.set when the request URL is host-less', () => {
-            const jar = new Cookies();
-            assert.doesNotThrow(() => jar.set('sid=abc; Domain=example.com', 'direct:'));
         });
 
         // The two cases below are accepted WHATWG-standard divergences from the legacy
         // parser, pinned so any future change to them is deliberate. Both are reached
-        // only through malformed/obfuscated input; the fetch redirect path that uses
-        // them already strips credentials on a cross-host hop.
+        // only through malformed/obfuscated input.
         it('pins WHATWG slash/backslash normalization in resolve()', () => {
             assert.strictEqual(urllib.resolve('https://origin.example/a/b', '///attacker.com/p'), 'https://attacker.com/p');
             assert.strictEqual(urllib.resolve('https://origin.example/a/b', '/\\attacker.com/p'), 'https://attacker.com/p');

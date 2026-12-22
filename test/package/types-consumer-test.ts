@@ -353,7 +353,7 @@ describe('Built package types', { timeout: 120 * 1000 }, () => {
             assert.deepStrictEqual(missing, [], file + ' lacks module level aliases');
             checked.push(file);
         }
-        assert.ok(checked.length >= 16, 'expected the class modules to carry a namespace, saw ' + checked.join(', '));
+        assert.ok(checked.length >= 15, 'expected the class modules to carry a namespace, saw ' + checked.join(', '));
     });
 
     it('strips the @internal members from the declarations', () => {

@@ -127,7 +127,6 @@ describe('Built package', { timeout: 30 * 1000 }, () => {
             ]) {
                 assert.strictEqual(typeof require(subpath(name)), 'function', name);
             }
-            assert.strictEqual(typeof require(subpath('fetch')).Cookies, 'function');
         });
 
         it('serves the well-known services JSON through its historical path', () => {
@@ -222,7 +221,6 @@ describe('Built package', { timeout: 30 * 1000 }, () => {
             assert.strictEqual(typeof shared.getLogger, 'function');
             const nmfetch = await import(subpath('fetch'));
             assert.strictEqual(typeof nmfetch.default, 'function');
-            assert.strictEqual(typeof nmfetch.default.Cookies, 'function');
         });
 
         it('sends a message through the JSON transport', async () => {

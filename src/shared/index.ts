@@ -899,7 +899,7 @@ function resolveContentValue(data: { [key: string]: any }, key: string | number,
             const url = content.href || content.path;
             if (options.disableUrlAccess) {
                 setImmediate(() => {
-                    const err: NodemailerError = new Error('Url access rejected for ' + url);
+                    const err: NodemailerError = new Error('Url access rejected for ' + urllib.redactUrl(url));
                     err.code = errors.EURLACCESS;
                     callback(err);
                 });

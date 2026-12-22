@@ -111,7 +111,11 @@ It makes these promises, and breaking one is a security issue:
   origin a redirect leads to.
 - TLS certificates are validated, unless the application turned that off for the
   origin.
-- Only `http:` and `https:` URLs are requested.
+- Only `http:` and `https:` URLs are requested, and a redirect never leads from
+  `https:` to `http:`.
+- Only GET and HEAD requests follow a redirect, so an OAuth2 token is taken only
+  from the token endpoint itself.
+- Credentials in a URL and its query are left out of error messages.
 - A response can neither exceed the size limit nor keep Nodemailer waiting for
   the server past the time limits.
 - `disableUrlAccess` stops every request for message content.

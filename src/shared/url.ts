@@ -126,7 +126,7 @@ function legacyParse(input: string, parseQueryString: boolean | undefined, whatw
 
 // decodeURIComponent that never throws. Legacy url.parse() decodes the auth
 // component but tolerates malformed percent sequences, so mirror that.
-function safeDecode(str: string): string {
+export function safeDecode(str: string): string {
     try {
         return decodeURIComponent(str);
     } catch (_err) {
@@ -145,8 +145,7 @@ function safeDecode(str: string): string {
 function normalizeHostname(raw: string, href: string): string {
     const hostname = raw || '';
     if (!hostname) {
-        // Host-less URL (e.g. 'direct:'): legacy returned '' here, not null;
-        // consumers do `hostname.length` / `'.' + hostname`, so keep it a string.
+        // Host-less URL (e.g. 'direct:'): legacy returned '' here, not null
         return '';
     }
     if (hostname.charAt(0) === '[' && hostname.charAt(hostname.length - 1) === ']') {
@@ -161,6 +160,31 @@ function normalizeHostname(raw: string, href: string): string {
     }
     return mapped;
 }
+
+/**
+ * The part of a URL that is safe to show in an error message or a log: the scheme, the host
+ * and the path. The user name and password are secrets, and the query often holds one, the
+ * signature of a storage URL for example
+ *
+ * @param value URL, valid or not
+ * @returns The URL without credentials, query and fragment
+ */
+export const redactUrl = (value: string): string => {
+    try {
+        const url = new URL(value);
+        if (url.host || url.protocol === 'file:') {
+            return url.protocol + '//' + url.host + url.pathname;
+        }
+    } catch (_err) {
+        // not a valid URL
+    }
+    value = (value || '').toString();
+    if (/@|%40/.test(value)) {
+        // there is no telling where the credentials end and whether that is in the query
+        return (/^[a-z][a-z0-9+.-]*:\/\//i.exec(value) || [''])[0] + '[redacted]';
+    }
+    return value.replace(/[?#][\s\S]*$/, '');
+};
 
 export const parse = (input?: string | null, parseQueryString?: boolean): ParsedUrl => {
     input = stripSurroundingWhitespace(input || '');
@@ -248,6 +272,7 @@ export const parse = (input?: string | null, parseQueryString?: boolean): Parsed
     };
 };
 
+// Not used by Nodemailer itself any more, kept for applications that import this module
 export const resolve = (from: string, to: string): string => {
     try {
         return new URL(to, from).href;

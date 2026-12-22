@@ -4,11 +4,13 @@ import assert from 'node:assert/strict';
 //let http = require('http');
 import nmfetch from '../../src/fetch/index.js';
 import { createTransport } from '../../src/nodemailer.js';
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
 import zlib from 'node:zlib';
 import { PassThrough } from 'node:stream';
+import { promisify } from 'node:util';
 import type { AddressInfo, Socket } from 'node:net';
 import type { TLSSocket } from 'node:tls';
 
@@ -154,13 +156,6 @@ describe('NMFetch Tests', { timeout: 50 * 1000 }, () => {
                         'Content-Type': 'text/plain'
                     });
                     res.end(Buffer.from((req.headers.authorization as string).split(' ').pop() as string, 'base64'));
-                    break;
-
-                case '/cookie':
-                    res.writeHead(200, {
-                        'Content-Type': 'text/plain'
-                    });
-                    res.end(req.headers.cookie);
                     break;
 
                 case '/ua':
@@ -592,18 +587,25 @@ describe('NMFetch Tests', { timeout: 50 * 1000 }, () => {
         req.on('error', done);
     });
 
-    it('should set cookie value', (t, done) => {
-        let req = nmfetch('http://localhost:' + HTTP_PORT + '/cookie', {
-            cookie: 'test=pest'
+    it('should neither store nor send cookies', async () => {
+        const cookies: (string | undefined)[] = [];
+        const server = http.createServer((req, res) => {
+            cookies.push(req.headers.cookie);
+            res.writeHead(req.url === '/start' ? 302 : 200, { 'Set-Cookie': 'sess=abc; Path=/', Location: '/end' });
+            res.end();
         });
-        let buf: Buffer[] = [];
-        req.on('data', chunk => {
-            buf.push(chunk);
-        });
-        req.on('end', () => {
-            assert.strictEqual(Buffer.concat(buf).toString(), 'test=pest');
-            done();
-        });
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        try {
+            await new Promise((resolve, reject) => {
+                nmfetch('http://127.0.0.1:' + (server.address() as AddressInfo).port + '/start')
+                    .on('error', reject)
+                    .on('end', () => resolve(null))
+                    .resume();
+            });
+            assert.deepStrictEqual(cookies, [undefined, undefined]);
+        } finally {
+            server.close();
+        }
     });
 
     it('should set user agent', (t, done) => {
@@ -744,23 +746,23 @@ describe('NMFetch Tests', { timeout: 50 * 1000 }, () => {
         });
     });
 
-    it('should drop the Authorization header on an https to http downgrade redirect', (t, done) => {
+    it('should refuse a redirect from https to http', (t, done) => {
+        let requests = 0;
+        httpServer.on('request', () => requests++);
         let req = nmfetch('https://localhost:' + HTTPS_PORT + '/downgrade', {
             tls: {
                 rejectUnauthorized: false
-            },
-            headers: {
-                Authorization: 'Bearer SECRET_TOKEN'
             }
         });
-        let buf: Buffer[] = [];
-        req.on('data', chunk => {
-            buf.push(chunk);
-        });
-        req.on('end', () => {
-            assert.strictEqual(Buffer.concat(buf).toString(), 'NO_AUTH');
+        req.on('data', () => false);
+        req.on('error', (err: any) => {
+            assert.strictEqual(err.code, 'EFETCH');
+            assert.match(err.message, /Refused a redirect from https to http:/);
+            assert.strictEqual(err.sourceUrl, 'https://localhost:' + HTTPS_PORT + '/downgrade');
+            assert.strictEqual(requests, 0);
             done();
         });
+        req.on('end', () => done(new Error('the redirect must not be followed')));
     });
 });
 
@@ -879,6 +881,65 @@ describe('NMFetch credentials on redirect', { timeout: 10 * 1000 }, () => {
         }
     });
 
+    it('uses nothing supplied for one origin at another, whatever the chain of redirects', async () => {
+        const origins: string[] = [];
+        const chains: number[][] = [];
+        const leaks: string[] = [];
+        let requests = 0;
+
+        // every chain visits up to five of the origins in turn, some of them more than once
+        let seed = 1;
+        const random = (n: number) => {
+            seed = (seed * 48271) % 2147483647;
+            return seed % n;
+        };
+        const servers = await Promise.all(
+            [0, 1, 2, 3].map(index =>
+                listen((req, res) => {
+                    const [, id, step] = (req.url as string).split('/').map(Number);
+                    const chain = chains[id];
+                    requests++;
+                    const carried = JSON.stringify(req.headers).includes('SECRET') || !!req.headers.authorization || !!req.headers.cookie;
+                    if (carried && index !== chain[0]) {
+                        leaks.push(chain.join('>') + ' at step ' + step);
+                    }
+                    // before the chain leaves the origin the settings have to be there
+                    if (!carried && chain.slice(0, step + 1).every(entry => entry === chain[0])) {
+                        leaks.push('settings lost: ' + chain.join('>') + ' at step ' + step);
+                    }
+                    const next = chain[step + 1];
+                    if (next === undefined) {
+                        return res.end();
+                    }
+                    res.writeHead([301, 302, 303, 307, 308][random(5)], {
+                        Location: origins[next] + '/' + id + '/' + (step + 1),
+                        'Set-Cookie': 'a=SECRET; Path=/'
+                    });
+                    res.end();
+                })
+            )
+        );
+        servers.forEach((server, index) => origins.push('http://' + (index % 2 ? 'localhost' : '127.0.0.1') + ':' + portOf(server)));
+
+        try {
+            for (let id = 0; id < 200; id++) {
+                chains.push(Array.from({ length: 1 + random(5) }, () => random(4)));
+                const start = origins[chains[id][0]] + '/' + id + '/0';
+                // eslint-disable-next-line no-await-in-loop
+                await (id % 2
+                    ? fetchAll(start, { ' Authorization ': 'Bearer SECRET', 'x-anything': 'SECRET', cookie: 'SECRET' })
+                    : fetchAll(start.replace('//', '//user:SECRET@'), { 'x-anything': 'SECRET' }));
+            }
+            assert.deepStrictEqual(leaks, []);
+            assert.strictEqual(
+                requests,
+                chains.reduce((sum, chain) => sum + chain.length, 0)
+            );
+        } finally {
+            servers.forEach(server => server.close());
+        }
+    });
+
     it('keeps custom headers on a same-origin redirect', async () => {
         const received: string[] = [];
         const server = await listen((req, res) => {
@@ -933,19 +994,12 @@ describe('NMFetch request and response handling', { timeout: 50 * 1000 }, () => 
         redirectSockets = [];
         server = http.createServer((req, res) => {
             switch (req.url) {
-                case '/setcookie':
-                    res.writeHead(302, {
-                        'Set-Cookie': ['sess=abc; Path=/', 'other=1; Path=/elsewhere/'],
-                        Location: '/cookie'
-                    });
-                    res.end();
-                    break;
-
-                case '/cookie':
+                case '/encoded/GZIP':
+                case '/encoded/x-gzip':
                     res.writeHead(200, {
-                        'Content-Type': 'text/plain'
+                        'Content-Encoding': req.url.split('/').pop()
                     });
-                    res.end(req.headers.cookie || 'NO_COOKIE');
+                    res.end(zlib.gzipSync('decoded'));
                     break;
 
                 case '/badgzip':
@@ -972,6 +1026,10 @@ describe('NMFetch request and response handling', { timeout: 50 * 1000 }, () => 
                         Location: 'http://exa mple.com/'
                     });
                     res.end();
+                    break;
+
+                case '/upgrade':
+                    req.socket.end('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n');
                     break;
 
                 case '/redirect-post':
@@ -1074,7 +1132,6 @@ describe('NMFetch request and response handling', { timeout: 50 * 1000 }, () => 
 
     afterEach((t, done) => {
         server.close(() => done());
-        // a request whose body stream failed is left open by the client, do not wait for it.
         // Ordered after close(): Bun reports the server as not running once its
         // connections are gone
         server.closeAllConnections();
@@ -1144,22 +1201,120 @@ describe('NMFetch request and response handling', { timeout: 50 * 1000 }, () => 
         setImmediate(() => body.emit('error', new Error('body failed')));
     });
 
-    it('should store response cookies in the jar and send them on the redirect', (t, done) => {
-        let jar = new nmfetch.Cookies();
-        let req = nmfetch(base + '/setcookie', { cookies: jar });
-        let buf: Buffer[] = [];
-        req.on('data', chunk => {
-            buf.push(chunk);
+    for (const encoding of ['GZIP', 'x-gzip']) {
+        it('should decode content encoding ' + encoding, (t, done) => {
+            let req = nmfetch(base + '/encoded/' + encoding);
+            let buf: Buffer[] = [];
+            req.on('data', chunk => buf.push(chunk));
+            req.on('error', done);
+            req.on('end', () => {
+                assert.strictEqual(Buffer.concat(buf).toString(), 'decoded');
+                done();
+            });
         });
-        req.on('error', done);
-        req.on('end', () => {
-            assert.strictEqual(Buffer.concat(buf).toString(), 'sess=abc');
-            // both cookies are kept, only the one whose path matches is sent
-            assert.strictEqual(jar.cookies.length, 2);
-            assert.strictEqual(jar.get(base + '/cookie'), 'sess=abc');
-            assert.strictEqual(jar.get(base + '/elsewhere/page'), 'sess=abc; other=1');
+    }
+
+    it('should destroy the body stream when the request fails', (t, done) => {
+        let body = new PassThrough();
+        let req = nmfetch(base + '/redirect-post', { body });
+        body.write('partial');
+        req.on('data', () => false);
+        req.on('error', () => {
+            assert.ok(body.destroyed);
             done();
         });
+    });
+
+    it('should not show credentials or the query of a URL in an error', async () => {
+        const failure = (url: string): Promise<any> => new Promise(resolve => nmfetch(url, { maxBytes: 1 }).on('error', resolve).resume());
+        const { port } = server.address() as AddressInfo;
+
+        for (const [url, expected] of [
+            [`http://user:SECRET@localhost:${port}/echo?sig=SECRET#SECRET`, `http://localhost:${port}/echo`],
+            ['ftp://user:SECRET@example.com/x?sig=SECRET', 'ftp://example.com/x'],
+            ['http://user:SEC@RET@exa mple.com/x?sig=SECRET', 'http://[redacted]'],
+            ['http://us?er:SECRET@exa mple.com/x', 'http://us/'],
+            ['http://user:SECRET%40exa mple.com/x', 'http://[redacted]'],
+            ['http://localhost:99999/x?user=a@b.c&sig=SECRET', 'http://[redacted]'],
+            ['example.com/x?user=a@b.c&sig=SECRET', '[redacted]'],
+            ['http:user:SECRET@exa mple.com', '[redacted]'],
+            ['http://exa mple.com/x?sig=SECRET', 'http://exa mple.com/x']
+        ]) {
+            // eslint-disable-next-line no-await-in-loop
+            const err = await failure(url);
+            assert.strictEqual(err.sourceUrl, expected);
+            assert.ok(!/SEC|RET/.test(err.message), err.message);
+        }
+    });
+
+    it('should not stop the upload when the server answers before it has all of it', async () => {
+        const server = http.createServer((req, res) => {
+            res.end('early');
+            req.resume();
+        });
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        try {
+            const body = new PassThrough();
+            const req = nmfetch('http://127.0.0.1:' + (server.address() as AddressInfo).port, { body });
+            body.write('first');
+            await new Promise((resolve, reject) => {
+                req.on('error', reject)
+                    .on('close', () => resolve(null))
+                    .resume();
+            });
+            assert.ok(!body.destroyed);
+        } finally {
+            server.close();
+            server.closeAllConnections();
+        }
+    });
+
+    it('should report a protocol upgrade right away', (t, done) => {
+        const started = Date.now();
+        nmfetch(base + '/upgrade')
+            .on('error', (err: any) => {
+                assert.strictEqual(err.code, 'EFETCH');
+                assert.strictEqual(err.message, 'Unexpected protocol upgrade');
+                assert.ok(Date.now() - started < 2000);
+                done();
+            })
+            .resume();
+    });
+
+    // Bun itself turns an exception of a response listener into an error event of the request
+    it('should not hide an exception of an error listener', { skip: !!process.versions.bun }, async () => {
+        // the listener of createTestAccount and of a token request runs application code
+        const script = `
+            import nmfetch from ${JSON.stringify(new URL('../../src/fetch/index.ts', import.meta.url).href)};
+            process.on('uncaughtException', err => { console.log('uncaught ' + err.message); process.exit(); });
+            nmfetch(${JSON.stringify(base + '/redirect-post')}, { body: 'a=1' }).on('error', () => { throw new Error('from the listener'); });
+        `;
+        const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script]);
+        assert.strictEqual(stdout.trim(), 'uncaught from the listener');
+    });
+
+    it('should ignore a TLS servername that is not a string', async () => {
+        // Node.js throws on it from inside the socket, which took the process down
+        const server = https.createServer(httpsOptions, (req, res) => res.end('ok'));
+        await new Promise<void>(resolve => server.listen(0, 'localhost', resolve));
+        try {
+            await new Promise<void>((resolve, reject) => {
+                nmfetch('https://localhost:' + (server.address() as AddressInfo).port, { tls: { servername: {}, rejectUnauthorized: false } })
+                    .on('error', reject)
+                    .on('end', () => resolve())
+                    .resume();
+            });
+        } finally {
+            server.close();
+        }
+    });
+
+    it('should leave the options of the caller as they are', (t, done) => {
+        const options = Object.freeze({ headers: Object.freeze({ 'X-Test': '1' }), maxTime: 5000 });
+        nmfetch(base + '/redirect-open', options)
+            .on('error', done)
+            .on('end', () => done())
+            .resume();
     });
 
     it('should fail on a response that claims to be gzipped but is not', (t, done) => {
@@ -1204,22 +1359,19 @@ describe('NMFetch request and response handling', { timeout: 50 * 1000 }, () => 
         });
     });
 
-    it('should follow a redirect of a POST with a GET and no body', (t, done) => {
-        let req = nmfetch(base + '/redirect-post', { body: 'a=1' });
-        let buf: Buffer[] = [];
-        req.on('data', chunk => {
-            buf.push(chunk);
+    for (const allowErrorResponse of [false, true]) {
+        it('should refuse a redirect of a POST, allowErrorResponse: ' + allowErrorResponse, (t, done) => {
+            let req = nmfetch(base + '/redirect-post', { body: 'a=1', allowErrorResponse });
+            req.on('data', () => false);
+            req.on('error', (err: any) => {
+                assert.strictEqual(err.code, 'EFETCH');
+                assert.strictEqual(err.message, 'Unexpected redirect for a POST request');
+                assert.strictEqual(err.sourceUrl, base + '/redirect-post');
+                done();
+            });
+            req.on('end', () => done(new Error('the redirect must not be followed')));
         });
-        req.on('error', done);
-        req.on('end', () => {
-            let echo = JSON.parse(Buffer.concat(buf).toString());
-            assert.strictEqual(echo.method, 'GET');
-            assert.strictEqual(echo.body, '');
-            assert.ok(!('content-type' in echo.headers));
-            assert.ok(!('content-length' in echo.headers));
-            done();
-        });
-    });
+    }
 
     it('should release a redirect response before following it', (t, done) => {
         let req = nmfetch(base + '/redirect-open', { timeout: 300 });

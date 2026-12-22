@@ -739,6 +739,10 @@ describe('Shared Funcs Tests', { timeout: 100 * 1000 }, () => {
             it('should reject when url access is disabled', async () => {
                 let mail = { data: { html: { path: 'http://localhost:' + port + '/message.html' } } };
                 await assert.rejects(shared.resolveContent(mail.data, 'html', { disableUrlAccess: true }), { code: 'EURLACCESS' });
+                await assert.rejects(
+                    shared.resolveContent({ html: { href: 'http://user:secret@localhost/file?sig=secret' } }, 'html', { disableUrlAccess: true }),
+                    { message: 'Url access rejected for http://localhost/file' }
+                );
             });
 
             for (let href of ['file:///etc/passwd', 'gopher://localhost/x']) {
