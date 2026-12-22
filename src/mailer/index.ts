@@ -24,6 +24,7 @@ import type {
 } from '../mail-composer/index.js';
 import type { Callback, NodemailerError, ResultCallback, TransportCallback } from '../errors.js';
 import type { ParsedUrl } from '../shared/url.js';
+import type MimeNode from '../mime-node/index.js';
 import type { MimeNodeAddress, MimeNodeEnvelope, MimeNodeEnvelopeInput, MimeNodeHeaders, MimeNodeOptions } from '../mime-node/index.js';
 import type { XOAuth2ProvisionCallback } from '../xoauth2/index.js';
 
@@ -45,6 +46,52 @@ export type { default as MailMessage } from './mail-message.js';
  */
 const DEFAULT_MAX_RECIPIENTS = 100000;
 
+function createEnvelopeError(message: string): NodemailerError {
+    const err: NodemailerError = new Error(message);
+    err.code = errors.EENVELOPE;
+    err.command = 'API';
+    return err;
+}
+
+/**
+ * Checks the addresses that were left out of the envelope, as they are no valid addresses.
+ * Without its sender the message would go out as a bounce, and without any of its recipients
+ * to no one, so neither is sent.
+ *
+ * @param message Compiled message
+ * @returns An error for every refused recipient, the message goes to the other ones
+ */
+function checkRefusedAddresses(message: MimeNode): NodemailerError[] {
+    const { envelope, refused } = message._readEnvelope();
+    if (refused.from) {
+        throw createEnvelopeError(`Invalid sender ${JSON.stringify(refused.from)}`);
+    }
+
+    const rejectedErrors = refused.to.map(recipient => {
+        const err = createEnvelopeError(`Invalid recipient ${JSON.stringify(recipient)}`);
+        err.recipient = recipient;
+        return err;
+    });
+    if (rejectedErrors.length && !envelope.to.length) {
+        throw addRejected(createEnvelopeError("Can't send mail - none of the recipients is a valid address"), rejectedErrors);
+    }
+    return rejectedErrors;
+}
+
+/**
+ * Adds refused recipients to the ones the transport reports as rejected
+ */
+function addRejected<R extends { rejected?: string[] | undefined; rejectedErrors?: NodemailerError[] | undefined }>(
+    result: R,
+    rejectedErrors: NodemailerError[]
+): R {
+    if (rejectedErrors.length) {
+        result.rejected = (result.rejected || []).concat(rejectedErrors.map(err => err.recipient as string));
+        result.rejectedErrors = (result.rejectedErrors || []).concat(rejectedErrors);
+    }
+    return result;
+}
+
 /**
  * The base shape of the object a transport hands back for a sent message. Every bundled
  * transport sets the envelope and the Message-ID, the rest depends on the transport.
@@ -61,8 +108,10 @@ export interface SentMessageInfo {
     messageId: string;
     /** Recipient addresses the transport accepted */
     accepted?: string[] | undefined;
-    /** Recipient addresses the transport rejected */
+    /** Recipients the transport rejected, and the ones that were given but are no valid addresses */
     rejected?: string[] | undefined;
+    /** Errors for the rejected recipients */
+    rejectedErrors?: NodemailerError[] | undefined;
     /** Recipient addresses left pending, LMTP reports these */
     pending?: string[] | undefined;
     /** Last response from the server */
@@ -492,7 +541,9 @@ class Mail<out T = SentMessageInfo, out D extends TransportOptions = TransportOp
                 mail.setPriorityHeaders();
                 mail.setListHeaders();
 
-                recipientCount = mail.message.getEnvelope().to.length;
+                // refused recipients count as well, each one is reported with an error of its own
+                const { envelope, refused } = mail.message._readEnvelope();
+                recipientCount = envelope.to.length + refused.to.length;
             } catch (err: any) {
                 // message data can throw while it is compiled, the error belongs to the callback
                 this.logger.error(
@@ -557,9 +608,30 @@ class Mail<out T = SentMessageInfo, out D extends TransportOptions = TransportOp
                     });
                 }
 
+                let rejectedErrors: NodemailerError[];
+                try {
+                    // once the plugins are done changing the message
+                    rejectedErrors = checkRefusedAddresses(mail.message);
+                } catch (err: any) {
+                    this.logger.error(
+                        {
+                            err,
+                            tnx: 'transport',
+                            action: 'send'
+                        },
+                        'Send Error: %s',
+                        err.message
+                    );
+                    return fail(err);
+                }
+
                 // The transport takes ownership of cancellation from here, including queued work.
                 removeAbortListener();
                 this.transporter.send(mail, (err, info) => {
+                    if (err ? err.rejected : info) {
+                        // an error lists recipients only when all of them were rejected
+                        addRejected((err || info) as object, rejectedErrors);
+                    }
                     if (err) {
                         this.logger.error(
                             {

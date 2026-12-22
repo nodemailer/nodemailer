@@ -17,9 +17,8 @@ describe('Stream Transport Tests', { timeout: 10000 }, () => {
 
     it('Should normalize the addresses of a custom envelope', (t, done) => {
         let client = new StreamTransport();
-        // a custom envelope used to reach the transport unnormalized, so it kept the
-        // ambiguous form while the header carried the quoted one
-        let envelope = { from: { address: 'a@evil.com@good.com' }, to: [{ address: 'b@evil.com@good.com' }] };
+        // the envelope has to carry the same form of the address as the header
+        let envelope = { from: { address: '"a@evil.com"@GOOD.com' }, to: [{ address: '"b@evil.com"@GOOD.com' }] };
 
         client.send(
             {

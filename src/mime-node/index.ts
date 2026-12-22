@@ -8,6 +8,7 @@ import * as shared from '../shared/index.js';
 import * as mimeFuncs from '../mime-funcs/index.js';
 import * as qp from '../qp/index.js';
 import * as base64 from '../base64/index.js';
+import { parseAddress } from '../addressparser/parser.js';
 import addressparser, { type Address } from '../addressparser/index.js';
 import nmfetch from '../fetch/index.js';
 import * as errors from '../errors.js';
@@ -145,6 +146,17 @@ export interface MimeNodeEnvelope {
 }
 
 /**
+ * Senders and recipients that were given but name no mailbox, as returned by
+ * getRefusedAddresses. None of them is a part of the envelope
+ */
+export interface MimeNodeRefusedAddresses {
+    /** The sender as it was given, false when the envelope has a sender or none was given */
+    from: string | false;
+    /** Every To, Cc and Bcc entry that names no mailbox, as it was given */
+    to: string[];
+}
+
+/**
  * Envelope as accepted by setEnvelope. Recipients are collected from to, cc and bcc, any
  * other field is copied to the envelope as is. A `from` of false is the null sender of a
  * bounce message, it is sent as MAIL FROM:<>
@@ -195,24 +207,37 @@ export type MimeNodeBuildCallback = (err: NodemailerError | null, message: Buffe
 
 const FORMATTED_HEADERS = ['From', 'Sender', 'To', 'Cc', 'Bcc', 'Reply-To', 'Date', 'References'];
 
-// RFC 5321 atext, plus the non-ascii bytes that SMTPUTF8 (RFC 6531) adds to it. A local part
-// built from these, with '.' as a separator, is a dot-atom and can be emitted bare
-const ATEXT = "[A-Za-z0-9!#$%&'*+\\-/=?^_`{|}~\\x80-\\uFFFF]";
-const DOT_ATOM = new RegExp('^' + ATEXT + '+(?:\\.' + ATEXT + '+)*$');
-
-// A complete quoted-string: everything between the outer quotes is either a plain char or
-// a quoted-pair. Anchored, so a value that only starts and ends with a quote does not pass
-const QUOTED_STRING = /^"(?:[^"\\]|\\[\s\S])*"$/;
-
 // An address that carries no special anywhere can be emitted bare in a header, everything
 // else goes into angle brackets so that the header can not be read as more addresses than
 // the envelope carries
 const PLAIN_ADDRESS = /^[^\s"(),:;<>@[\\\]]+@[^\s"(),:;<>@[\\\]]+$/;
 
 /**
- * A domain literal that ends an address, see _normalizeAddress
+ * Text that stands for an address object that names no mailbox, the way it would be written
+ * in a header. Reported to the caller, it never gets into a message
+ *
+ * @param name Name of the address object
+ * @param address Address of the address object, not a valid one
+ * @returns Single line of text
  */
-const DOMAIN_LITERAL_TAIL = /@(\[[^[\]\\]*\])$/;
+function describeRefused(name: unknown, address: unknown): string {
+    const text = [name, address].map(value => (value || '').toString()).filter(value => value);
+    const value = text.length > 1 ? `${text[0]} <${text[1]}>` : text.join('');
+    // a value of nothing but control characters was given all the same, so it has to show
+    return value.replace(/[\s\x00-\x1f\x7f]+/g, ' ').trim() || (value.trim() && JSON.stringify(value));
+}
+
+/**
+ * The refused entry that makes a sender invalid. Next to a valid address only one that was
+ * meant to be an address counts, as the message would go out under the name of another author
+ *
+ * @param refused Text of the refused entries
+ * @param list Valid addresses given with them
+ * @returns Refused entry, undefined when the sender can be used
+ */
+function refusedSender(refused: string[], list: MimeNodeAddress[]): string | undefined {
+    return list.length ? refused.find(text => text.includes('@')) : refused[0];
+}
 
 /**
  * Removes the whitespace inside every <...> of a References value. A "<" with no ">" after
@@ -308,6 +333,8 @@ class MimeNode {
     _hasLongLines: boolean;
     /** @internal */
     _envelope: MimeNodeEnvelope | false;
+    /** What an explicitly set envelope left out @internal */
+    _refused: MimeNodeRefusedAddresses;
     /** @internal */
     _raw: MimeNodeContent | Error | false;
     /** @internal */
@@ -426,6 +453,7 @@ class MimeNode {
          * @type {Boolean}
          */
         this._envelope = false;
+        this._refused = { from: false, to: [] };
 
         /**
          * If set then use this value as the stream content instead of building it
@@ -1202,24 +1230,30 @@ class MimeNode {
             from: false,
             to: []
         };
+        this._refused = {
+            from: false,
+            to: []
+        };
 
         if (envelope.from) {
             list = [];
-            this._convertAddresses(this._parseEnvelopeAddresses(envelope.from), list);
-            list = list.filter(address => address && address.address);
-            if (list.length && list[0]) {
+            const refused = this._collectAddresses(envelope.from, list, new Set(), true);
+            if (list.length) {
                 this._envelope.from = list[0].address as string;
             }
+            this._refused.from = refusedSender(refused, list) || false;
         }
+        const refused: string[][] = [];
         const seenRecipients = new Set<string>();
         const recipients: MimeNodeAddress[] = [];
         ['to', 'cc', 'bcc'].forEach(key => {
             if (envelope[key]) {
-                this._convertAddresses(this._parseEnvelopeAddresses(envelope[key] as MimeNodeAddressInput), recipients, seenRecipients);
+                refused.push(this._collectAddresses(envelope[key] as MimeNodeAddressInput, recipients, seenRecipients, true));
             }
         });
 
-        this._envelope.to = recipients.map(to => to.address as string).filter(address => address);
+        this._envelope.to = recipients.map(to => to.address as string);
+        this._refused.to = refused.flat();
 
         const standardFields = ['to', 'cc', 'bcc', 'from'];
         shared.copyOwnKeys(this._envelope, envelope, key => standardFields.includes(key));
@@ -1257,8 +1291,59 @@ class MimeNode {
      * @return SMTP envelope in the form of {from: 'from@example.com', to: ['to@example.com']}
      */
     getEnvelope(): MimeNodeEnvelope {
+        return this._readEnvelope().envelope;
+    }
+
+    /**
+     * Returns the senders and recipients that were given but name no mailbox. They are left
+     * out of the headers and of the envelope, and are listed here so that a caller can tell
+     *
+     * @return Refused values in the form of {from: false, to: ['a@example.com@example.net']}
+     */
+    getRefusedAddresses(): MimeNodeRefusedAddresses {
+        return this._readEnvelope().refused;
+    }
+
+    /**
+     * Adds the mailboxes of a value to a list, each address once
+     *
+     * @param value Addresses to be parsed
+     * @param list Array to be populated with addresses
+     * @param seen Addresses already added to the list
+     * @param [bareLocal] Read a bare local username as an address
+     * @return The text of every entry that names no mailbox
+     * @internal
+     */
+    _collectAddresses(value: MimeNodeAddressInput, list: MimeNodeAddress[], seen: Set<string>, bareLocal?: boolean): string[] {
+        const refused: string[] = [];
+        const collect = (entries: MimeNodeAddress[]): void =>
+            entries.forEach(entry => {
+                // the same order as in _convertAddresses, or the header would show another recipient
+                if (entry.address) {
+                    if (!seen.has(entry.address)) {
+                        seen.add(entry.address);
+                        list.push(entry);
+                    }
+                } else if (entry.group) {
+                    collect(entry.group);
+                } else {
+                    refused.push(entry.name as string);
+                }
+            });
+        collect(this._parseAddresses(value, bareLocal));
+        // an entry with no text at all, such as '<>', says nothing that could be reported
+        return refused.filter(text => text);
+    }
+
+    /**
+     * Returns the envelope and what was left out of it: the ones set with setEnvelope, or read
+     * from the address headers, which costs a parse of every one of them
+     *
+     * @internal
+     */
+    _readEnvelope(): { envelope: MimeNodeEnvelope; refused: MimeNodeRefusedAddresses } {
         if (this._envelope) {
-            return this._envelope;
+            return { envelope: this._envelope, refused: this._refused };
         }
 
         const envelope: MimeNodeEnvelope = {
@@ -1271,22 +1356,37 @@ class MimeNode {
         // headers: `headers: { to: [...] }` emits one To per entry.
         const seenRecipients = new Set<string>();
         const recipients: MimeNodeAddress[] = [];
+        const refusedRecipients: string[][] = [];
+        // the message is not sent as someone else when it has a From that is no address
+        let from: string | undefined;
+        let sender: string | undefined;
 
         this._headers.forEach(header => {
             const list: MimeNodeAddress[] = [];
             if (header.key === 'From' || (!envelope.from && ['Reply-To', 'Sender'].includes(header.key))) {
-                this._convertAddresses(this._parseAddresses(header.value as MimeNodeAddressInput), list);
-                if (list.length && list[0]) {
+                const refused = this._collectAddresses(header.value as MimeNodeAddressInput, list, new Set());
+                if (list.length) {
                     envelope.from = list[0].address as string;
                 }
+                if (header.key === 'From') {
+                    from = from || refusedSender(refused, list);
+                } else if (header.key === 'Sender') {
+                    sender = sender || refusedSender(refused, list);
+                }
             } else if (['To', 'Cc', 'Bcc'].includes(header.key)) {
-                this._convertAddresses(this._parseAddresses(header.value as MimeNodeAddressInput), recipients, seenRecipients);
+                refusedRecipients.push(this._collectAddresses(header.value as MimeNodeAddressInput, recipients, seenRecipients));
             }
         });
 
         envelope.to = recipients.map(to => to.address as string);
 
-        return envelope;
+        return {
+            envelope,
+            refused: {
+                from: from || (!envelope.from && sender) || false,
+                to: refusedRecipients.flat()
+            }
+        };
     }
 
     /**
@@ -1464,27 +1564,29 @@ class MimeNode {
      * array of address arrays (eg. To: [[first group], [second group],...])
      *
      * @param addresses Addresses to be parsed
+     * @param [bareLocal] Read a bare local username, such as 'root', as an address
      * @return An array of address objects
      * @internal
      */
-    _parseAddresses(addresses: MimeNodeAddressInput | undefined): MimeNodeAddress[] {
+    _parseAddresses(addresses: MimeNodeAddressInput | undefined, bareLocal?: boolean): MimeNodeAddress[] {
         const flattened: MimeNodeAddress[] = [];
 
         // Nested arrays are flattened iteratively. concat.apply throws once a recipient list
         // is long enough to pass the argument limit, and an array handed to addressparser is
         // stringified, which recurses once per nesting level and exhausts the call stack on
         // a deep enough value. Every array is walked once, which also ends a self-referential
-        // input
+        // input. The members of a group are collected into the group the same way, and as
+        // groups do not nest, a group inside of a group adds its members to the outer one
         const seen = new WeakSet<any[]>();
-        const stack: { list: any[]; pos: number }[] = [];
-        const enter = (list: any[]) => {
+        const stack: { list: any[]; pos: number; target: MimeNodeAddress[] }[] = [];
+        const enter = (list: any[], target: MimeNodeAddress[]) => {
             if (!seen.has(list)) {
                 seen.add(list);
-                stack.push({ list, pos: 0 });
+                stack.push({ list, pos: 0, target });
             }
         };
 
-        enter(Array.isArray(addresses) ? addresses : [addresses]);
+        enter(Array.isArray(addresses) ? addresses : [addresses], flattened);
 
         while (stack.length) {
             const frame = stack[stack.length - 1];
@@ -1495,32 +1597,28 @@ class MimeNode {
 
             const address = frame.list[frame.pos++];
             if (Array.isArray(address)) {
-                enter(address);
+                enter(address, frame.target);
                 continue;
             }
 
-            if (address && address.address) {
-                const normalized = this._normalizeAddress(address.address);
-                if (normalized === address.address && typeof address.name === 'string') {
-                    // there is nothing to rewrite, so there is nothing to keep off the original
-                    flattened.push(address);
-                    continue;
+            if (address && Array.isArray(address.group) && !address.address) {
+                let target = frame.target;
+                if (address.name && target === flattened) {
+                    const entry = { name: address.name.toString(), group: [] };
+                    flattened.push(entry);
+                    target = entry.group;
                 }
-
-                // rewriting would land on the object the caller passed in and might
-                // still hold a reference to, so rewrite a copy of it instead. An own
-                // "__proto__" key would make the copy inherit from caller data, and
-                // _convertAddresses reads `group` off it straight into the envelope
-                const copy = shared.copyOwnKeys({} as MimeNodeAddress, address);
-                copy.address = normalized;
-                copy.name = address.name || '';
-                flattened.push(copy);
+                enter(address.group, target);
                 continue;
             }
 
-            const parsed = this._normalizeParsedAddresses(addressparser(address));
-            for (let i = 0; i < parsed.length; i++) {
-                flattened.push(parsed[i]);
+            if (address && typeof address === 'object' && ('address' in address || 'name' in address)) {
+                frame.target.push(this._parseAddressObject(address));
+                continue;
+            }
+
+            for (const entry of addressparser(address)) {
+                frame.target.push(this._normalizeParsedAddress(entry, bareLocal));
             }
         }
 
@@ -1528,48 +1626,63 @@ class MimeNode {
     }
 
     /**
-     * Normalizes the addresses of a freshly parsed address list, groups included.
+     * Normalizes an address object handed in by the caller. The address has to be an address
+     * as a whole, it is not searched for one. When it is none, the entry names no mailbox
      *
-     * Everything this method returns carries a normalized address, whether it arrived as an
-     * object or was parsed out of a header value. Without this the two shapes disagree, and
-     * a consumer reading the parsed form back is handed the ambiguous
-     * 'user@evil.com@good.com' that the header and the envelope no longer carry.
-     *
-     * @param parsed An array of address objects, as returned by addressparser
-     * @return The same array, with every address normalized
+     * @param address Address object
+     * @return The same object when there is nothing to rewrite, a copy of it otherwise
      * @internal
      */
-    _normalizeParsedAddresses(parsed: Address[]): Address[] {
-        // addressparser builds these objects, so no caller holds a reference to rewrite around
-        parsed.forEach(entry => {
-            if (entry.address) {
-                entry.address = this._normalizeAddress(entry.address);
-            } else if (entry.group) {
-                this._normalizeParsedAddresses(entry.group);
-            }
-        });
+    _parseAddressObject(address: MimeNodeAddress): MimeNodeAddress {
+        const normalized = this._normalizeAddress(address.address);
+        if (!normalized) {
+            return { address: '', name: describeRefused(address.name, address.address) };
+        }
 
-        return parsed;
+        if (normalized === address.address && typeof address.name === 'string' && !('group' in address)) {
+            // there is nothing to rewrite, so there is nothing to keep off the original
+            return address;
+        }
+
+        // rewriting would land on the object the caller passed in and might
+        // still hold a reference to, so rewrite a copy of it instead. An own
+        // "__proto__" key would make the copy inherit from caller data, and
+        // _convertAddresses reads `group` off it straight into the envelope.
+        // For the same reason a mailbox does not keep a group of its own, which is not checked
+        const copy = shared.copyOwnKeys({} as MimeNodeAddress, address, key => key === 'group');
+        copy.address = normalized;
+        copy.name = (address.name || '').toString();
+        return copy;
     }
 
     /**
-     * Parses the addresses of an explicitly set envelope.
+     * Normalizes a freshly parsed address entry, group members included, so that an address
+     * reads the same whether it arrived as an object or was parsed out of a header value.
      *
      * An envelope value is an addr-spec and never a display name, so a bare local username
-     * such as 'root' is the address here. Header parsing has to read the same value as a
-     * display name, as a value with no '@' in it can not be an addr-spec in a header.
+     * such as 'root' is the address there. A header has to read the same value as a display
+     * name, as a value with no '@' in it can not be an addr-spec in a header.
      *
-     * @param addresses Addresses to be parsed
-     * @return An array of address objects
+     * @param entry Address entry, as returned by addressparser
+     * @param [bareLocal] Read a name that can be a local username as the address
+     * @return The same entry
      * @internal
      */
-    _parseEnvelopeAddresses(addresses: MimeNodeAddressInput | undefined): MimeNodeAddress[] {
-        return this._parseAddresses(addresses).map(entry => {
-            if (entry.address || entry.group || !entry.name || /[\s@]/.test(entry.name)) {
-                return entry;
+    _normalizeParsedAddress(entry: Address, bareLocal?: boolean): Address {
+        // addressparser builds these objects, so no caller holds a reference to rewrite around
+        if (entry.group) {
+            entry.group = entry.group.map(member => this._normalizeParsedAddress(member));
+        } else if (entry.address) {
+            const address = this._normalizeAddress(entry.address);
+            if (!address) {
+                return { address: '', name: describeRefused(entry.name, entry.address) };
             }
-            return { address: this._normalizeAddress(entry.name), name: '' };
-        });
+            entry.address = address;
+        } else if (bareLocal && entry.name && !entry.name.includes('@')) {
+            const address = this._normalizeAddress(entry.name);
+            return address ? { address, name: '' } : entry;
+        }
+        return entry;
     }
 
     /**
@@ -1792,6 +1905,9 @@ class MimeNode {
         ([] as MimeNodeAddress[]).concat(addresses || []).forEach(address => {
             if (address.address) {
                 address.address = this._normalizeAddress(address.address);
+                if (!address.address) {
+                    return;
+                }
 
                 if (!address.name) {
                     // an address that carries a special, be it a quoted local part or a domain
@@ -1817,76 +1933,47 @@ class MimeNode {
     }
 
     /**
-     * Normalizes an email address
+     * Normalizes an email address. The value has to be an address as a whole, or a bare local
+     * username, it is not searched for one: 'a@example.com@example.net' is no address, as it
+     * is up to the reader which '@' splits the domain off.
      *
-     * @param address An array of address objects
-     * @return address string
+     * @param address Email address
+     * @return Normalized address, an empty string if the value is no address
      * @internal
      */
     _normalizeAddress(address?: string | false): string {
-        address = (address || '')
-            .toString()
-            .replace(/[\x00-\x1F\x7F<>]+/g, ' ') // remove unallowed characters
-            .trim();
-
-        if (!address) {
-            // callers use an empty value to detect a missing address
-            return address;
+        const spec = parseAddress((address || '').toString().trim());
+        if (!spec) {
+            return '';
+        }
+        const { local } = spec;
+        if (spec.domain === null) {
+            return local;
         }
 
-        // dtext includes '@', so a domain literal is split off at the '@' in front of it and
-        // not at the last one, which delivered 'a@[x@evil.com]' to evil.com
-        const literal = address.charAt(address.length - 1) === ']' ? DOMAIN_LITERAL_TAIL.exec(address) : null;
-        const lastAt = literal ? address.length - literal[1].length - 1 : address.lastIndexOf('@');
-        if (lastAt < 0) {
-            // Bare username, there is no domain to split off
-            return this._normalizeLocalPart(address);
-        }
-
-        const user = address.substr(0, lastAt);
-        const domain = address.substr(lastAt + 1);
-
-        // Unicode in the local part is kept as is, see _normalizeLocalPart for the rest of it.
-        // A domain has no quoting construct to fall back on, so whatever is not a valid domain
-        // is kept as supplied and it is _convertAddresses that keeps such an address unambiguous.
-        // Domains are punycoded when the local part is ASCII ('safe@jõgeva.ee' -> 'safe@xn--jgeva-dua.ee').
-        // When the local part contains non-ASCII bytes the address already requires SMTPUTF8,
-        // so the domain is kept (or decoded back) as UTF-8 for symmetry on both sides of '@'.
-
-        let encodedDomain = domain;
-
-        // A non-ASCII local part already requires SMTPUTF8, so the domain stays UTF-8 for
-        // symmetry on both sides of the '@' rather than being encoded to an A-label
-        const smtputf8 = /[\x80-\uFFFF]/.test(user);
-
+        const utf8 = /[\x80-\uFFFF]/.test(local);
+        let domain = spec.domain;
+        let stable = true;
         try {
-            encodedDomain = shared.normalizeDomain(domain, smtputf8);
+            // Domains are punycoded when the local part is ASCII ('safe@jõgeva.ee' -> 'safe@xn--jgeva-dua.ee').
+            // A non-ASCII local part already requires SMTPUTF8, so the domain is kept (or decoded
+            // back) as UTF-8 for symmetry on both sides of the '@' rather than encoded to an A-label
+            domain = shared.normalizeDomain(domain, utf8);
+            // header and envelope may normalize an address a different number of times
+            stable = domain === spec.domain || shared.normalizeDomain(domain, utf8) === domain;
         } catch (_err) {
             // keep domain as supplied
         }
 
-        return `${this._normalizeLocalPart(user)}@${encodedDomain}`;
-    }
-
-    /**
-     * Normalizes the local part of an address into a form that can be emitted as is.
-     *
-     * A local part is either a dot-atom or a quoted-string, anything else is not a valid
-     * addr-spec. The quotes of a quoted local part get lost along the way, and a bare
-     * 'user@evil.com@good.com' leaves it to the receiver which '@' splits the domain off,
-     * while the split here is always at the last one. So whatever is not already one of
-     * the two valid forms goes back out as a quoted-string.
-     *
-     * @param user Local part of an address
-     * @return Local part as a dot-atom or as a quoted-string
-     * @internal
-     */
-    _normalizeLocalPart(user: string): string {
-        if (DOT_ATOM.test(user) || QUOTED_STRING.test(user)) {
-            return user;
+        if (domain !== spec.domain) {
+            // mapping may drop characters or decode a label into ones a domain can not hold
+            const mapped = parseAddress(`${local}@${domain}`);
+            if (!stable || !mapped || mapped.local !== local || mapped.domain !== domain) {
+                return '';
+            }
         }
 
-        return mimeFuncs.quoteString(user);
+        return `${local}@${domain}`;
     }
 
     /**

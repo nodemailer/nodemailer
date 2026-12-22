@@ -2,6 +2,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import urlModule, { fileURLToPath } from 'node:url';
 import MimeNode, { type MimeNodeAddress } from '../../src/mime-node/index.js';
+import { attackString, random } from '../helpers/address-fields.js';
 import addressparser from '../../src/addressparser/index.js';
 import * as mimeFuncs from '../../src/mime-funcs/index.js';
 import libmime from 'libmime';
@@ -1460,8 +1461,8 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             assert.deepStrictEqual(
                 new MimeNode()
                     .addHeader({
-                        from: 'App <app@good-corp.com(x)evil.com>',
-                        to: 'Legit User <user@good-corp.com(x)evil.com>',
+                        from: 'App <app@good-corp.com(x)>',
+                        to: 'Legit User <user(a@evil.com)@good-corp.com>, Other <other@good-corp.com(x)evil.com>',
                         cc: '<cc(c)@good-corp.com>',
                         bcc: 'Bcc <bcc@good-corp.com (note)>'
                     })
@@ -1614,14 +1615,14 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             });
         });
 
-        it('should still quote the local part of an explicit envelope address object (security)', () => {
-            assert.deepStrictEqual(
-                new MimeNode().setEnvelope({ from: { address: 'a@evil.com@good.com' }, to: [{ address: 'b@evil.com@good.com' }] } as any).getEnvelope(),
-                {
-                    from: '"a@evil.com"@good.com',
-                    to: ['"b@evil.com"@good.com']
-                }
-            );
+        it('should refuse an ambiguous address in an explicit envelope address object (security)', () => {
+            const mb = new MimeNode().setEnvelope({
+                from: { address: 'a@evil.com@good.com' },
+                to: [{ address: 'b@evil.com@good.com' }, { address: '"c@evil.com"@good.com' }]
+            });
+
+            assert.deepStrictEqual(mb.getEnvelope(), { from: false, to: ['"c@evil.com"@good.com'] });
+            assert.deepStrictEqual(mb.getRefusedAddresses(), { from: 'a@evil.com@good.com', to: ['b@evil.com@good.com'] });
         });
     });
 
@@ -1804,14 +1805,48 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             );
         });
 
-        it('should normalize an address parsed out of a string', () => {
+        it('should read an address the same way from a string and from an object', () => {
             let mb = new MimeNode();
 
-            // an object and a string carrying the same address have to come back the same
-            assert.deepStrictEqual(mb._parseAddresses('"a@evil.com"@good.com'), [{ address: '"a@evil.com"@good.com', name: '' }]);
-            assert.deepStrictEqual(mb._parseAddresses([{ address: 'a@evil.com@good.com' }]), [{ address: '"a@evil.com"@good.com', name: '' }]);
-            // unquoted, readers split it at different '@', so the string names no mailbox
-            assert.deepStrictEqual(mb._parseAddresses('a@evil.com@good.com'), [{ address: '', name: 'a@evil.com@good.com' }]);
+            for (const address of ['"a@evil.com"@good.com', '"a b"@GOOD.com', 'user@example.com', 'us..er@example.com']) {
+                assert.deepStrictEqual(mb._parseAddresses([{ address }]), mb._parseAddresses(address), address);
+                assert.ok(mb._parseAddresses(address)[0].address, address);
+            }
+            // readers split it at different '@', so it names no mailbox in either form
+            for (const address of ['a@evil.com@good.com', 'a@[x@evil.com]', 'a@good.com evil.com', '"a"b@good.com']) {
+                assert.deepStrictEqual(mb._parseAddresses([{ address }]), [{ address: '', name: address }], address);
+                assert.deepStrictEqual(mb._parseAddresses(address), [{ address: '', name: address }], address);
+            }
+        });
+
+        it('should not search an address object for an address', () => {
+            let mb = new MimeNode();
+
+            for (const address of ['Name <a@example.com>', 'Name a@example.com', 'a@example.com, b@example.com', 'a@example.com\r\nBcc: b@example.com']) {
+                const [parsed] = mb._parseAddresses([{ name: 'N', address }]);
+                assert.strictEqual(parsed.address, '', address);
+                assert.strictEqual(parsed.name, `N <${address.replace(/\r\n/, ' ')}>`);
+            }
+            assert.deepStrictEqual(mb._parseAddresses([{ name: 'N', address: ' <a@example.com> ' }]), [{ address: 'a@example.com', name: 'N' }]);
+        });
+
+        it('should read the members of a group object', () => {
+            let mb = new MimeNode();
+            const group = [
+                { address: 'a@example.com', name: 'A' },
+                { name: 'Inner', group: [{ address: 'b@example.com', name: '' }] },
+                { address: 'c@@example.com' }
+            ];
+            mb.setHeader('To', [{ name: 'Team', group }, 'd@example.com']);
+
+            assert.deepStrictEqual(mb.getEnvelope().to, ['a@example.com', 'b@example.com', 'd@example.com']);
+            assert.deepStrictEqual(mb.getRefusedAddresses().to, ['c@@example.com']);
+            assert.strictEqual(mb.encodeHeaderValue('To', [{ name: 'Team', group }]), 'Team:A <a@example.com>, b@example.com;');
+
+            // a group that holds itself ends
+            const loop: any = { name: 'Loop', group: [{ address: 'e@example.com' }] };
+            loop.group.push(loop);
+            assert.deepStrictEqual(new MimeNode().setHeader('To', loop).getEnvelope().to, ['e@example.com']);
         });
 
         it('should normalize the addresses of a parsed group', () => {
@@ -1830,11 +1865,11 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
 
         it('should not modify the address object it was given', () => {
             let mb = new MimeNode();
-            let input = { address: 'a,b@good.com' };
+            let input = { address: '"a,b"@GOOD.com' };
 
             let parsed = mb._parseAddresses([input]);
 
-            assert.deepStrictEqual(input, { address: 'a,b@good.com' });
+            assert.deepStrictEqual(input, { address: '"a,b"@GOOD.com' });
             assert.strictEqual(parsed[0].address, '"a,b"@good.com');
         });
 
@@ -2327,7 +2362,9 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             let mb = new MimeNode();
             // a quoted local part with no space in it used to be emitted bare, so a parser
             // splitting the list on ',' before becoming quote-aware saw two recipients
-            assert.strictEqual(mb._convertAddresses([{ address: 'a,b@good.com' }, { address: 'c;d@good.com' }]), '<"a,b"@good.com>, <"c;d"@good.com>');
+            assert.strictEqual(mb._convertAddresses([{ address: '"a,b"@good.com' }, { address: '"c;d"@good.com' }]), '<"a,b"@good.com>, <"c;d"@good.com>');
+            // unquoted it is no address, so there is nothing to emit
+            assert.strictEqual(mb._convertAddresses([{ address: 'a,b@good.com' }, { address: 'c@good.com' }]), 'c@good.com');
         });
 
         it('should emit as many recipients as the envelope carries (security)', () => {
@@ -2370,12 +2407,57 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
     describe('#_normalizeAddress', () => {
         // dtext includes '@', so the '@' that splits a domain literal off is the one in front
         // of the '['. Splitting at the last one delivered 'a@[x@evil.com]' to evil.com
-        it('should split a domain literal off at the "@" in front of it', () => {
+        it('should refuse a value that is no address as a whole (security)', () => {
             let mb = new MimeNode();
-            assert.strictEqual(mb._normalizeAddress('a@[x@evil.com]'), 'a@[x@evil.com]');
+            for (const address of [
+                // it is up to the reader which '@' splits the domain off
+                'user@evil.com@good.com',
+                'a@[x@evil.com]',
+                'a@evil.com@[127.0.0.1]',
+                'a@[x]@evil.com',
+                // the quotes do not make one quoted-string: the first one is closed early, or never
+                '"a"@evil.com"@good.com',
+                '"a\\"@good.com',
+                'a"b\\c@good.com',
+                'j\u00f5ser:p\u00e4rnu@example.com',
+                'a,b@example.com',
+                'a,b',
+                '@example.com',
+                'user@',
+                '.user@example.com',
+                'a\x7fb@example.com',
+                'a@ex\x7fample.test',
+                'a@example.com\r\n.evil.com',
+                // valid, but a '>' ends the path of an SMTP command
+                '"a>b"@example.com',
+                '"a<b"@example.com'
+            ]) {
+                assert.strictEqual(mb._normalizeAddress(address), '', JSON.stringify(address));
+            }
+            assert.strictEqual(mb._normalizeAddress('root'), 'root');
             assert.strictEqual(mb._normalizeAddress('a@[IPv6:2001:db8::1]'), 'a@[ipv6:2001:db8::1]');
-            assert.strictEqual(mb._normalizeAddress('a@evil.com@[127.0.0.1]'), '"a@evil.com"@[127.0.0.1]');
-            assert.strictEqual(mb._normalizeAddress('a@[x]@evil.com'), '"a@[x]"@evil.com');
+            assert.strictEqual(mb._normalizeAddress('"j\u00f5ser:p\u00e4rnu"@example.com'), '"j\u00f5ser:p\u00e4rnu"@example.com');
+            assert.strictEqual(mb._normalizeAddress('""@example.com'), '""@example.com');
+        });
+
+        it('should return the same value when an address is normalized again', () => {
+            let mb = new MimeNode();
+            const next = random(99);
+            let checked = 0;
+            for (let i = 0; i < 20000; i++) {
+                const input = attackString(next);
+                for (const { address } of mb._parseAddresses(input)) {
+                    if (address) {
+                        checked++;
+                        assert.strictEqual(mb._normalizeAddress(address), address, JSON.stringify(input));
+                    }
+                }
+                // what the header carries is what the envelope carries
+                mb.setHeader('To', input);
+                const written = new MimeNode().setHeader('To', mb.encodeHeaderValue('To', input));
+                assert.deepStrictEqual(written.getEnvelope().to, mb.getEnvelope().to, JSON.stringify(input));
+            }
+            assert.ok(checked > 500);
         });
 
         it('should punycode the domain when local part is ASCII', () => {
@@ -2386,11 +2468,6 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
         it('should keep ASCII domain unchanged', () => {
             let mb = new MimeNode();
             assert.strictEqual(mb._normalizeAddress('safe@example.com'), 'safe@example.com');
-        });
-
-        it('should not leave DEL in an address', () => {
-            let mb = new MimeNode();
-            assert.strictEqual(mb._normalizeAddress('a\x7fb@ex\x7fample.test'), '"a b"@ex ample.test');
         });
 
         it('should keep domain as UTF-8 when local part is non-ASCII', () => {
@@ -2436,19 +2513,9 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             assert.strictEqual(mb._normalizeAddress('jõser@ßxn--'), 'jõser@ßxn--');
         });
 
-        it('should re-quote a quoted local-part that lost its quotes in parsing (security)', () => {
-            let mb = new MimeNode();
-            assert.strictEqual(mb._normalizeAddress('user@evil.com@good.com'), '"user@evil.com"@good.com');
-        });
-
         it('should leave an intact quoted local-part untouched', () => {
             let mb = new MimeNode();
             assert.strictEqual(mb._normalizeAddress('"user@evil.com"@good.com'), '"user@evil.com"@good.com');
-        });
-
-        it('should escape quotes and backslashes when quoting a local-part', () => {
-            let mb = new MimeNode();
-            assert.strictEqual(mb._normalizeAddress('a"b\\c@good.com'), '"a\\"b\\\\c"@good.com');
         });
 
         it('should keep a bare dot-atom local-part unquoted', () => {
@@ -2456,50 +2523,18 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             assert.strictEqual(mb._normalizeAddress("u.s-e+r!#$%&'*=?^_`{|}~@example.com"), "u.s-e+r!#$%&'*=?^_`{|}~@example.com");
         });
 
-        it('should quote local-part specials without touching SMTPUTF8 bytes', () => {
-            let mb = new MimeNode();
-            assert.strictEqual(mb._normalizeAddress('jõser:pärnu@example.com'), '"jõser:pärnu"@example.com');
-        });
-
-        it('should re-quote a local-part that only starts and ends with a quote (security)', () => {
-            let mb = new MimeNode();
-            // starting and ending with a quote does not make it one quoted-string, the inner
-            // quote ends the first one and leaves '@evil.com' outside of it
-            assert.strictEqual(mb._normalizeAddress('"a"@evil.com"@good.com'), '"\\"a\\"@evil.com\\""@good.com');
-        });
-
-        it('should re-quote a local-part whose closing quote is a quoted-pair (security)', () => {
-            let mb = new MimeNode();
-            // the backslash escapes the quote that looks like the closing one, so the
-            // quoted-string never terminates
-            assert.strictEqual(mb._normalizeAddress('"a\\"@good.com'), '"\\"a\\\\\\""@good.com');
-        });
-
         it('should quote a local-part with dots outside dot-atom positions', () => {
             let mb = new MimeNode();
-            // dot-atom-text is 1*atext *("." 1*atext), so a leading, trailing or doubled dot
+            // dot-atom-text is 1*atext *("." 1*atext), so a trailing or doubled dot
             // is not a valid dot-atom and a strict receiver rejects the bare form
-            assert.strictEqual(mb._normalizeAddress('.user@example.com'), '".user"@example.com');
             assert.strictEqual(mb._normalizeAddress('user.@example.com'), '"user."@example.com');
             assert.strictEqual(mb._normalizeAddress('us..er@example.com'), '"us..er"@example.com');
-        });
-
-        it('should quote an empty local-part', () => {
-            let mb = new MimeNode();
-            assert.strictEqual(mb._normalizeAddress('@example.com'), '""@example.com');
         });
 
         it('should keep an empty address empty', () => {
             let mb = new MimeNode();
             assert.strictEqual(mb._normalizeAddress(''), '');
             assert.strictEqual(mb._normalizeAddress(false), '');
-        });
-
-        it('should quote a bare username that carries a special', () => {
-            let mb = new MimeNode();
-            // no '@' to split on, but an unquoted ',' still reads as a recipient separator
-            assert.strictEqual(mb._normalizeAddress('a,b'), '"a,b"');
-            assert.strictEqual(mb._normalizeAddress('root'), 'root');
         });
 
         it('should be idempotent', () => {
@@ -3184,12 +3219,13 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
         });
     });
     describe('comment handling in recipients', () => {
-        it('should deliver to the domain before a comment, not the text after it', () => {
+        it('should not deliver an address that has text after a comment', () => {
             const mb = new MimeNode('text/plain');
             mb.setHeader('From', 'app@good-corp.com');
-            mb.setHeader('To', 'user@good-corp.com(x)evil.com');
+            mb.setHeader('To', 'user@good-corp.com(x)evil.com, other@good-corp.com (x)');
 
-            assert.deepStrictEqual(mb.getEnvelope().to, ['user@good-corp.com']);
+            assert.deepStrictEqual(mb.getEnvelope().to, ['other@good-corp.com']);
+            assert.deepStrictEqual(mb.getRefusedAddresses(), { from: false, to: ['user@good-corp.com(x)evil.com'] });
         });
 
         it('should keep a comment beside the @ inside the same address', () => {
@@ -3199,26 +3235,28 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             assert.deepStrictEqual(mb.getEnvelope().to, ['user@good-corp.com']);
         });
 
-        it('should not let a quoted local part carry the text after a comment into the envelope', () => {
-            for (const [recipient, expected] of [
-                ['"user"@good-corp.com(x)evil.com', 'user@good-corp.com'],
-                ['"user name"@good-corp.com(x)evil.com', '"user name"@good-corp.com'],
-                ['"user@evil.com"@good-corp.com junk', '"user@evil.com"@good-corp.com'],
-                ['""@good-corp.com(x)evil.com', '""@good-corp.com']
+        it('should not deliver a quoted local part that has text after the domain', () => {
+            for (const recipient of [
+                '"user"@good-corp.com(x)evil.com',
+                '"user name"@good-corp.com(x)evil.com',
+                '"user@evil.com"@good-corp.com junk',
+                '""@good-corp.com(x)evil.com'
             ]) {
                 const mb = new MimeNode('text/plain');
                 mb.setHeader('To', recipient);
 
-                assert.deepStrictEqual(mb.getEnvelope().to, [expected], recipient);
+                assert.deepStrictEqual(mb.getEnvelope().to, [], recipient);
             }
         });
 
-        it('should deliver to the domain of the angle-addr when a quoted local part holds a ">"', () => {
+        it('should report a quoted local part that holds a ">" instead of failing the other recipients', () => {
             const mb = new MimeNode('text/plain');
-            mb.setHeader('To', '<"a@evil.com>"@good.com>');
+            mb.setHeader('To', 'N <"a@evil.com>"@good.com>, b@good.com');
 
-            // the '>' can not go into RCPT TO, so it is blanked, the domain is what counts
-            assert.deepStrictEqual(mb.getEnvelope().to, ['"a@evil.com "@good.com']);
+            // valid, but the '>' can not go into RCPT TO, where the client refuses the envelope as a whole
+            assert.deepStrictEqual(mb.getEnvelope().to, ['b@good.com']);
+            assert.deepStrictEqual(mb.getRefusedAddresses().to, ['N <"a@evil.com>"@good.com>']);
+            assert.strictEqual(mb.encodeHeaderValue('To', 'N <"a@evil.com>"@good.com>, b@good.com'), 'b@good.com');
         });
 
         it('should not take a recipient out of a quoted string or a comment inside a group', () => {
@@ -3235,7 +3273,7 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
                 const mb = new MimeNode('text/plain');
                 mb.setHeader('To', recipient);
 
-                assert.deepStrictEqual(mb.getEnvelope().to, ['a@[x@evil.com]'], recipient);
+                assert.deepStrictEqual(mb.getEnvelope().to, [], recipient);
             }
         });
 
@@ -3417,7 +3455,6 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
 
             for (const domain of [
                 'attacker.example/mail.corp.example',
-                'attacker.example\\mail.corp.example',
                 'attacker.example?mail.corp.example',
                 'attacker.example#mail.corp.example',
                 'attacker.example%2email.corp.example'
@@ -3437,20 +3474,23 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             for (const code of structural) {
                 const domain = 'good.com' + String.fromCharCode(code) + 'evil.com';
                 assert.strictEqual(urlModule.domainToASCII(domain), '', domain);
-                assert.strictEqual(mb._normalizeAddress('user@' + domain), 'user@' + domain, domain);
-                assert.strictEqual(mb._normalizeAddress('k\u00e4su@' + domain), 'k\u00e4su@' + domain, domain);
+                // a character that maps to a delimiter of an address is refused, any other keeps the domain as it is
+                const kept = !/[:<>@[\\\]]/.test(domain.normalize('NFKC'));
+                assert.strictEqual(mb._normalizeAddress('user@' + domain), kept ? 'user@' + domain : '', domain);
+                assert.strictEqual(mb._normalizeAddress('k\u00e4su@' + domain), kept ? 'k\u00e4su@' + domain : '', domain);
             }
 
             // a valid IDN is still encoded
             assert.strictEqual(mb._normalizeAddress('user@fa\u00df.de'), 'user@xn--fa-hia.de');
         });
 
-        it('should pass a rejected non-ASCII domain through to the envelope and header unchanged', () => {
+        it('should not deliver to a domain that holds a fullwidth "@"', () => {
             const mb = new MimeNode('text/plain');
             mb.setHeader('To', 'user@good.com\uFF20evil.com');
 
-            assert.deepStrictEqual(mb.getEnvelope().to, ['user@good.com\uFF20evil.com']);
-            assert.ok(!/xn--/.test(mb._encodeHeaderValue('To', mb._headers[0].value)));
+            assert.deepStrictEqual(mb.getEnvelope().to, []);
+            assert.deepStrictEqual(mb.getRefusedAddresses().to, ['user@good.com\uFF20evil.com']);
+            assert.strictEqual(mb.encodeHeaderValue('To', 'user@good.com\uFF20evil.com, b@good.com'), 'b@good.com');
         });
 
         it('should keep a truncating domain out of the envelope', () => {

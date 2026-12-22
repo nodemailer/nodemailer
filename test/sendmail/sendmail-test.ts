@@ -114,9 +114,9 @@ describe('Sendmail Transport Tests', () => {
             {
                 data: {},
                 message: new MailComposer({
-                    // the local part carries specials, so it goes out quoted and the dash
+                    // the local part has to be quoted, so the dash
                     // ends up behind the opening quote instead of at the start of the argument
-                    from: '-X[a]@example.com',
+                    from: '"-X a"@example.com',
                     to: 'test@valid.recipient',
                     raw: Buffer.from('message')
                 }).compile()
@@ -134,8 +134,8 @@ describe('Sendmail Transport Tests', () => {
     it('Should normalize the addresses of a custom envelope', (t, done) => {
         let client = new SendmailTransport();
         let envelope = {
-            from: { address: 'a@evil.com@good.com' },
-            to: [{ address: 'b@evil.com@good.com' }]
+            from: { address: '"a@evil.com"@GOOD.com' },
+            to: [{ address: '"b@evil.com"@GOOD.com' }]
         };
 
         let args: string[] | undefined;

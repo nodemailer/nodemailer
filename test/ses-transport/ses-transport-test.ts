@@ -78,9 +78,9 @@ describe('SES Transport Tests', { timeout: 90 * 1000 }, () => {
 
         transport.sendMail(
             {
-                envelope: { from: { address: 'a@evil.com@good.com' }, to: [{ address: 'b@evil.com@good.com' }] },
-                from: { address: 'a@evil.com@good.com' },
-                to: { address: 'b@evil.com@good.com' },
+                envelope: { from: { address: '"a@evil.com"@GOOD.com' }, to: [{ address: '"b@evil.com"@GOOD.com' }] },
+                from: { address: '"a@evil.com"@GOOD.com' },
+                to: { address: '"b@evil.com"@GOOD.com' },
                 subject: 'envelope',
                 text: 'hello'
             },

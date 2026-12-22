@@ -4,6 +4,7 @@
 //
 //   node --import tsx scripts/fuzz-addressparser.js diff [--ref HEAD~1] [--count 200000] [--seed 12345] [--expect <regex>] [--samples 20] [--oracle]
 //   node --import tsx scripts/fuzz-addressparser.js scale [--ref <git-ref>] [--size 50000]
+//   node --import tsx scripts/fuzz-addressparser.js check [--ref <git-ref>] [--count 200000] [--seed 12345]
 //
 // diff: parses generated inputs with the current src/ and with src/ at a git ref, and reports
 // every input whose addressparser output or MimeNode envelope recipients changed. The old
@@ -16,12 +17,18 @@
 // and flags a growth ratio above 9 (linear is ~4, quadratic ~16). A flagged shape is
 // measured again before it is reported, since a single slow reading can be a machine stall.
 // Sweeps the current src/ unless --ref is given. Exits 1 when a shape is flagged.
+//
+// check: the two properties the parser has to hold, over more inputs than the test suite runs.
+// Fields generated from the RFC 5322 grammar have to name the mailboxes they were generated
+// from, and an entry an application approves for one domain must not be read as a mailbox at
+// another one. Exits 1 when an input fails.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { addressesOf, checkAttacks, checkGrammar } from '../test/helpers/address-fields.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -165,21 +172,6 @@ function domains(list) {
     return Array.from(new Set(list.map(addr => (addr.includes('@') ? addr.slice(addr.lastIndexOf('@') + 1).toLowerCase() : '')))).sort();
 }
 
-function flatAddresses(parsed) {
-    const out = [];
-    const walk = list => {
-        for (const entry of list) {
-            if (entry.group) {
-                walk(entry.group);
-            } else if (entry.address) {
-                out.push(entry.address);
-            }
-        }
-    };
-    walk(parsed);
-    return out;
-}
-
 const ORACLE = `
 import json, sys
 from email import _header_value_parser as hvp
@@ -211,7 +203,7 @@ function runOracle(inputs) {
         .map(line => JSON.parse(line));
 }
 
-// Python keeps a quoted local part quoted, addressparser unquotes it, so compare unquoted
+// Whether the quotes of a local part are kept differs between Python and older refs, so compare unquoted
 function normalizeAddr(addr) {
     return String(addr)
         .replace(/^"((?:[^"\\]|\\.)*)"@/, (m, local) => local.replace(/\\(.)/g, '$1') + '@')
@@ -267,8 +259,8 @@ function compareInput(oldSide, newSide, input) {
         newEnvelope,
         envelopeChanged,
         domainMoved: JSON.stringify(domains(oldEnvelope)) !== JSON.stringify(domains(newEnvelope)),
-        oldAddresses: flatAddresses(oldParsed),
-        newAddresses: flatAddresses(newParsed)
+        oldAddresses: addressesOf(oldParsed),
+        newAddresses: addressesOf(newParsed)
     };
 }
 
@@ -391,6 +383,18 @@ function measure(parse, prefix, unit, size) {
     return { small, large, ratio: large < 2 ? 1 : large / Math.max(small, 0.1) };
 }
 
+async function checkMode(args) {
+    const side = await loadSide(args.ref);
+    const failures = checkGrammar(side.addressparser, args.count, args.seed).concat(checkAttacks(side.addressparser, args.count, args.seed));
+    console.log('check: ' + side.label + ', seed ' + args.seed + ', ' + args.count + ' inputs of each kind');
+    failures.forEach(failure => console.log('  ' + failure));
+    console.log(failures.length ? 'FAILED' : 'passed');
+    if (side.dir !== root) {
+        fs.rmSync(side.dir, { recursive: true, force: true });
+    }
+    return failures.length ? 1 : 0;
+}
+
 async function scaleMode(args) {
     const side = await loadSide(args.ref);
     const flagged = [];
@@ -432,7 +436,9 @@ if (args.mode === 'diff') {
     await diffMode(args);
 } else if (args.mode === 'scale') {
     process.exitCode = await scaleMode(args);
+} else if (args.mode === 'check') {
+    process.exitCode = await checkMode(args);
 } else {
-    console.error('Usage: node --import tsx scripts/fuzz-addressparser.js <diff|scale> [options], see the header of this file');
+    console.error('Usage: node --import tsx scripts/fuzz-addressparser.js <diff|scale|check> [options], see the header of this file');
     process.exitCode = 2;
 }
