@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## [11.0.1](https://github.com/nodemailer/nodemailer/compare/v11.0.0...v11.0.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **fetch:** do not use the TLS options for a redirect to another origin ([c2248d8](https://github.com/nodemailer/nodemailer/commit/c2248d8ac5b9932f81e45073a8ea4a81498203d7))
+* **mailer:** do not read access flags from a polluted Object.prototype ([19a321f](https://github.com/nodemailer/nodemailer/commit/19a321f76160b60cb43dc4a1815e4d3dbbfd3cf0))
+
 ## [11.0.0](https://github.com/nodemailer/nodemailer/compare/v10.6.11...v11.0.0) (2026-12-22)
 
 
