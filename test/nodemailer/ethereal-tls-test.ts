@@ -1,5 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import nodemailer from '../../src/nodemailer.js';
@@ -86,5 +87,28 @@ describe('createTestAccount strict TLS', { timeout: 10000 }, () => {
             assert.ok(!account);
             done();
         });
+    });
+
+    it('does not take an account from where the API redirects to', async () => {
+        let hits = 0;
+        const target = http.createServer((req, res) => {
+            hits++;
+            res.end(JSON.stringify({ status: 'success', user: 'u', pass: 'p', smtp: { host: 'x', port: 587, secure: false } }));
+        });
+        const endpoint = http.createServer((req, res) => {
+            req.resume();
+            res.writeHead(302, { Location: 'http://127.0.0.1:' + (target.address() as AddressInfo).port + '/' });
+            res.end();
+        });
+        const url = await new Promise<string>(resolve =>
+            target.listen(0, '127.0.0.1', () => endpoint.listen(0, '127.0.0.1', () => resolve('http://127.0.0.1:' + (endpoint.address() as AddressInfo).port)))
+        );
+        try {
+            await assert.rejects(nodemailer.createTestAccount(url));
+            assert.strictEqual(hits, 0);
+        } finally {
+            target.close();
+            endpoint.close();
+        }
     });
 });

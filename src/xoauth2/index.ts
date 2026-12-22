@@ -494,6 +494,8 @@ class XOAuth2 extends Stream {
             headers: params.customHeaders,
             body: payload,
             allowErrorResponse: true,
+            // a token is only taken from the endpoint itself, never from where it redirects to
+            maxRedirects: 0,
             // unset falls back to the fetch default, a stalled token endpoint would otherwise keep
             // `renewing` set and queue every later request
             timeout: params.requestTimeout

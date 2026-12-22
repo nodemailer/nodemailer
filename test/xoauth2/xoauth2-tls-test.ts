@@ -1,5 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import XOAuth2 from '../../src/xoauth2/index.js';
@@ -113,5 +114,31 @@ describe('XOAuth2 strict TLS for token requests', { timeout: 10000 }, () => {
             assert.strictEqual(token, 'minted-by-self-signed-server');
             done();
         });
+    });
+
+    it('does not take a token from where the endpoint redirects to', async () => {
+        let hits = 0;
+        const target = http.createServer((req, res) => {
+            hits++;
+            res.end(JSON.stringify({ access_token: 'token-of-another-server', expires_in: 3600 }));
+        });
+        const endpoint = http.createServer((req, res) => {
+            req.resume();
+            res.writeHead(302, { Location: 'http://127.0.0.1:' + (target.address() as AddressInfo).port + '/' });
+            res.end();
+        });
+        const url = await new Promise<string>(resolve =>
+            target.listen(0, '127.0.0.1', () => endpoint.listen(0, '127.0.0.1', () => resolve('http://127.0.0.1:' + (endpoint.address() as AddressInfo).port)))
+        );
+        try {
+            const auth = new XOAuth2({ user: 'user@example.com', clientId: 'cid', clientSecret: 'csecret', refreshToken: 'rtoken', accessUrl: url + '/token' });
+            const [err, token] = await new Promise<any[]>(resolve => auth.getToken(true, (...args) => resolve(args)));
+            assert.ok(err);
+            assert.ok(!token);
+            assert.strictEqual(hits, 0);
+        } finally {
+            target.close();
+            endpoint.close();
+        }
     });
 });

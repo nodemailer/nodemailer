@@ -215,6 +215,8 @@ export function createTestAccount(apiUrl?: string | false | null | TestAccountCa
         contentType: 'application/json',
         method: 'POST',
         headers: requestHeaders,
+        // the account is only taken from the API itself, never from where it redirects to
+        maxRedirects: 0,
         body: Buffer.from(JSON.stringify(requestBody))
     };
 
