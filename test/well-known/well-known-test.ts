@@ -57,6 +57,15 @@ describe('Well-Known Services Tests', () => {
             });
         });
 
+        it('Should find Runbox by its domain', () => {
+            assert.deepStrictEqual(wellKnown('test@runbox.com'), {
+                description: 'Runbox (Norwegian email provider)',
+                host: 'mail.runbox.com',
+                port: 465,
+                secure: true
+            });
+        });
+
         it('Should find no match', () => {
             assert.strictEqual(wellKnown('zzzzzz'), false);
         });

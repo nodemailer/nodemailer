@@ -422,7 +422,7 @@
     "Runbox": {
         "description": "Runbox (Norwegian email provider)",
         "domains": ["runbox.com"],
-        "host": "smtp.runbox.com",
+        "host": "mail.runbox.com",
         "port": 465,
         "secure": true
     },
