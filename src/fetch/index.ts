@@ -10,12 +10,18 @@ import * as errors from '../errors.js';
 import type { NodemailerError } from '../errors.js';
 import { isProtoKey } from '../shared/objects.js';
 
+// Loads message content and OAuth2 tokens from URLs the application chose, often on localhost.
+// This is not a general purpose HTTP client. SECURITY.md lists what it promises and what it
+// does not (destinations are not filtered, for one), keep the two in step
+
 const MAX_REDIRECTS = 5;
 // a stalled server would otherwise hold the request, and whatever waits on it, open forever
 const DEFAULT_TIMEOUT = 60 * 1000;
 // the inactivity timeout above is reset by every byte, so a server dripping one within each
 // window could still hold the request, and the message being built from it, open for as
-// long as it liked. The whole request, redirects included, has to be done within this
+// long as it liked. The whole request, redirects included, has to be done within this. Neither
+// limit runs while the reader of the response is behind, as an SMTP server that takes a large
+// attachment slowly is, that wait is not the fault of the server the response comes from
 const DEFAULT_MAX_TIME = 2 * 60 * 1000;
 // the body is usually buffered in memory by the caller, so an unbounded download is refused
 const DEFAULT_MAX_BYTES = 64 * 1024 * 1024;
@@ -40,9 +46,12 @@ export interface FetchOptions {
     contentType?: string | false | undefined;
     /** TLS settings, only the keys listed in TLS_OPTION_KEYS are used. Not used after a redirect to another origin */
     tls?: { [key: string]: any } | undefined;
-    /** Socket inactivity timeout in milliseconds, defaults to 60000, 0 disables it */
+    /** Socket inactivity timeout in milliseconds, defaults to 60000, 0 disables it. Does not run while the reader of the response is behind */
     timeout?: number | undefined;
-    /** Time limit for the whole request in milliseconds, redirects included, defaults to 120000, 0 disables it */
+    /**
+     * Time limit for the whole request in milliseconds, redirects included, defaults to 120000, 0 disables it.
+     * The time spent waiting for the reader of the response does not count
+     */
     maxTime?: number | undefined;
     /** Maximum size of the (decoded) response body in bytes, defaults to 64 MB, Infinity disables the limit */
     maxBytes?: number | undefined;
@@ -334,19 +343,48 @@ function nmfetch(url: string, options?: FetchOptions): FetchResponse {
         req.abort();
     };
 
+    const armDeadline = (): void => {
+        if (options.deadline) {
+            deadlineTimer = setTimeout(
+                () => fail(new Error('Request exceeded the allowed ' + options.maxTime + ' ms')),
+                Math.max(options.deadline - Date.now(), 1)
+            );
+            // a pending deadline is no reason to keep the process alive
+            deadlineTimer.unref();
+        }
+    };
+
     const timeout = typeof options.timeout === 'number' && options.timeout >= 0 ? options.timeout : DEFAULT_TIMEOUT;
     if (timeout) {
         req.setTimeout(timeout, () => fail(new Error('Request Timeout')));
     }
+    armDeadline();
 
-    if (options.deadline) {
-        deadlineTimer = setTimeout(
-            () => fail(new Error('Request exceeded the allowed ' + options.maxTime + ' ms')),
-            Math.max(options.deadline - Date.now(), 1)
-        );
-        // a pending deadline is no reason to keep the process alive
-        deadlineTimer.unref();
-    }
+    // Holds both time limits while the reader has not taken what was already received.
+    // Has to be listening after the pipe to fetchRes, which is what fills it
+    const trackReader = (source: Readable, res: http.IncomingMessage): void => {
+        let behindSince = 0;
+        source.on('data', () => {
+            if (finished || behindSince || !fetchRes.writableNeedDrain) {
+                return;
+            }
+            behindSince = Date.now();
+            clearDeadline();
+            req.setTimeout(0);
+            fetchRes.once('drain', () => {
+                const waited = Date.now() - behindSince;
+                behindSince = 0;
+                if (finished || res.readableEnded) {
+                    return;
+                }
+                if (options.deadline) {
+                    options.deadline += waited;
+                }
+                armDeadline();
+                req.setTimeout(timeout);
+            });
+        });
+    };
 
     req.on('error', (err: NodemailerError) => fail(err));
 
@@ -465,6 +503,7 @@ function nmfetch(url: string, options?: FetchOptions): FetchResponse {
         } else {
             res.pipe(fetchRes);
         }
+        trackReader(source, res);
     });
 
     setImmediate(() => {

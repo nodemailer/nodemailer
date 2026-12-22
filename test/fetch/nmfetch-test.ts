@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 //let http = require('http');
 import nmfetch from '../../src/fetch/index.js';
 import { createTransport } from '../../src/nodemailer.js';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
 import zlib from 'node:zlib';
@@ -925,6 +926,8 @@ describe('NMFetch request and response handling', { timeout: 50 * 1000 }, () => 
     let server: http.Server;
     let base: string;
     let redirectSockets: Socket[] = [];
+    // random, so that it is as large on the wire when compressed
+    const largeBody = crypto.randomBytes(8 * 1024 * 1024);
 
     beforeEach((t, done) => {
         redirectSockets = [];
@@ -1005,6 +1008,28 @@ describe('NMFetch request and response handling', { timeout: 50 * 1000 }, () => 
                         });
                         res.end();
                     }, 400);
+                    break;
+
+                case '/large':
+                    res.writeHead(200, {
+                        'Content-Type': 'application/octet-stream'
+                    });
+                    res.end(largeBody);
+                    break;
+
+                case '/large-gzip':
+                    res.writeHead(200, {
+                        'Content-Type': 'application/octet-stream',
+                        'Content-Encoding': 'gzip'
+                    });
+                    res.end(zlib.gzipSync(largeBody, { level: 1 }));
+                    break;
+
+                case '/large-stall':
+                    res.writeHead(200, {
+                        'Content-Type': 'application/octet-stream'
+                    });
+                    res.write(largeBody.subarray(0, 1024 * 1024));
                     break;
 
                 case '/big':
@@ -1252,6 +1277,53 @@ describe('NMFetch request and response handling', { timeout: 50 * 1000 }, () => 
         });
         req.on('end', () => done(new Error('the response must not end')));
     });
+
+    for (const path of ['/large', '/large-gzip']) {
+        it('should not count the time a slow reader takes against the time limits on ' + path, (t, done) => {
+            const limits = path === '/large' ? { timeout: 200, maxTime: 2000 } : { timeout: 2000, maxTime: 300 };
+            let req = nmfetch(base + path, limits);
+            let size = 0;
+            req.on('error', done);
+            req.once('data', chunk => {
+                size += chunk.length;
+                req.pause();
+                setTimeout(() => {
+                    req.on('data', chunk => (size += chunk.length));
+                    req.resume();
+                }, 700);
+            });
+            req.on('end', () => {
+                assert.strictEqual(size, 8 * 1024 * 1024);
+                done();
+            });
+        });
+    }
+
+    for (const [limits, message] of [
+        [{ timeout: 300, maxTime: 5000 }, /Request Timeout/],
+        [{ timeout: 5000, maxTime: 300 }, /exceeded the allowed 300 ms/]
+    ] as const) {
+        it('should apply the limits again once a slow reader has caught up: ' + message.source, (t, done) => {
+            // the server stops after 1 MB, with the reader still behind
+            let req = nmfetch(base + '/large-stall', limits);
+            let resumed = 0;
+            req.once('data', () => {
+                req.pause();
+                setTimeout(() => {
+                    resumed = Date.now();
+                    req.on('data', () => false);
+                    req.resume();
+                }, 700);
+            });
+            req.on('error', (err: any) => {
+                assert.match(err.message, message);
+                assert.ok(resumed, 'failed while the reader was behind');
+                assert.ok(Date.now() - resumed < 2000, 'took ' + (Date.now() - resumed) + ' ms');
+                done();
+            });
+            req.on('end', () => done(new Error('the response must not end')));
+        });
+    }
 
     for (const path of ['/big', '/big-gzip']) {
         it('should refuse a response body larger than maxBytes on ' + path, (t, done) => {
