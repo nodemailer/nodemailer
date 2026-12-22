@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## [11.0.0](https://github.com/nodemailer/nodemailer/compare/v10.6.11...v11.0.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* Malformed addresses that used to be repaired are refused: text after an address, two different addresses in one entry, a fully quoted address, whitespace inside a domain and unclosed comments. The address of an address object has to be an address and nothing else. A message with an invalid sender, or without any valid recipient, fails with EENVELOPE. See https://nodemailer.com/guides/upgrading-to-v11
+
+### Features
+
+* read an address only when all of it is one, and report the ones that are not ([b970965](https://github.com/nodemailer/nodemailer/commit/b97096546b39b80103ec3d5caa82211715f93a62))
+
 ## [10.6.11](https://github.com/nodemailer/nodemailer/compare/v10.6.10...v10.6.11) (2026-12-22)
 
 
