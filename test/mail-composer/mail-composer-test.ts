@@ -1093,6 +1093,64 @@ describe('MailComposer unit tests', () => {
             });
         });
 
+        it('should keep the attachment headers of icalEvent out of the calendar alternative', (t, done) => {
+            let headers = { 'X-Event': 'yes' };
+            let data = {
+                text: 'def',
+                icalEvent: {
+                    content: 'test',
+                    headers
+                },
+                baseBoundary: 'test'
+            };
+
+            let mail = new MailComposer(data).compile();
+            mail.build((err, message) => {
+                assert.ok(!err);
+                let msg = message.toString();
+                assert.ok(
+                    msg.includes(
+                        'Content-Type: text/calendar; charset=utf-8; method=PUBLISH\r\n' +
+                            'X-Event: yes\r\n' +
+                            'Content-Transfer-Encoding: 7bit\r\n' +
+                            '\r\n' +
+                            'test\r\n'
+                    )
+                );
+                assert.ok(
+                    msg.includes(
+                        'Content-Type: application/ics; name=invite.ics\r\n' +
+                            'X-Event: yes\r\n' +
+                            'Content-Disposition: attachment; filename=invite.ics\r\n' +
+                            'Content-Transfer-Encoding: base64\r\n' +
+                            '\r\n' +
+                            'dGVzdA==\r\n'
+                    )
+                );
+                assert.deepStrictEqual(headers, { 'X-Event': 'yes' });
+                done();
+            });
+        });
+
+        it('should keep a list of icalEvent headers unchanged', (t, done) => {
+            let headers = [{ key: 'X-Event', value: 'yes' }];
+            let data = {
+                text: 'def',
+                icalEvent: {
+                    content: 'test',
+                    headers
+                }
+            };
+
+            let mail = new MailComposer(data).compile();
+            mail.build((err, message) => {
+                assert.ok(!err);
+                assert.strictEqual(message.toString().split('X-Event: yes\r\n').length, 3, 'both parts should have the header');
+                assert.deepStrictEqual(Object.keys(headers), ['0']);
+                done();
+            });
+        });
+
         it('should load icalEvent from file for both alternative and attachment parts', (t, done) => {
             let data = {
                 text: 'def',

@@ -401,9 +401,8 @@ class MailComposer {
             eventObject = Object.assign({}, this._getIcalEvent());
 
             eventObject.contentType = 'application/ics';
-            if (!eventObject.headers) {
-                eventObject.headers = {};
-            }
+            // the calendar alternative uses the same headers, so add the attachment headers to a copy
+            eventObject.headers = copyOwnKeys<MimeNodeHeaders>(Array.isArray(eventObject.headers) ? [] : {}, eventObject.headers);
             eventObject.filename = eventObject.filename || 'invite.ics';
             (eventObject.headers as MimeNodeHeaderMap)['Content-Disposition'] = 'attachment';
             (eventObject.headers as MimeNodeHeaderMap)['Content-Transfer-Encoding'] = 'base64';
