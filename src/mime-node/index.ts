@@ -206,6 +206,13 @@ export type MimeNodeProcessFunc = (input: Readable) => Readable;
  */
 export type MimeNodeBuildCallback = (err: NodemailerError | null, message: Buffer) => void;
 
+// Headers that hold free text, so all of the value can be turned into encoded words. Any other
+// custom header may have a syntax of its own that an encoded word would break
+const TEXT_HEADER = /^(Subject|Comments|Content-Description|X-.*)$/i;
+
+// The most octets a line can have (RFC 5322 section 2.1.1)
+const MAX_LINE_LENGTH = 998;
+
 const FORMATTED_HEADERS = ['From', 'Sender', 'To', 'Cc', 'Bcc', 'Reply-To', 'Date', 'References'];
 
 // An address that carries no special anywhere can be emitted bare in a header, everything
@@ -264,6 +271,21 @@ function stripWhitespaceInAngleBrackets(value: string): string {
         pos = close + 1;
     }
     return result + value.slice(pos);
+}
+
+/**
+ * Tells whether folding leaves a line of the header value over the length limit. A word and the
+ * white space before it always end up on the same line, and white space at the end of the value
+ * is added to whatever line comes last
+ */
+function hasUnfoldableText(value: string): boolean {
+    if (value.length < MAX_LINE_LENGTH - 80) {
+        return false;
+    }
+    const text = value.trimEnd();
+    const words = text.match(/\s*\S+/g) || [''];
+    const trailing = value.length - text.length;
+    return words.some(word => word.length >= MAX_LINE_LENGTH) || (trailing > 0 && words[words.length - 1].length + trailing + 80 >= MAX_LINE_LENGTH);
 }
 
 // pipeline() needs a callback to not throw, the errors it sees reach the last stream anyway
@@ -1851,6 +1873,9 @@ class MimeNode {
 
             default:
                 value = (value || '').toString().replace(/\r?\n|\r/g, ' ');
+                if (TEXT_HEADER.test(key) && hasUnfoldableText(value)) {
+                    return mimeFuncs.encodeWord(value, this._getTextEncoding(value), 52);
+                }
                 return this._encodeHeaderText(value);
         }
     }

@@ -3545,4 +3545,37 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             assert.strictEqual(mb._normalizeAddress('jõser@' + label + '.ee/x'), 'jõser@' + label + '.ee/x');
         });
     });
+
+    describe('text that can not be folded', () => {
+        const encode = (key: string, value: string) => mimeFuncs.foldLines(key + ': ' + MimeNode.encodeHeaderValue(key, value), 76);
+
+        it('should encode text that would exceed the line length limit', () => {
+            for (const value of [
+                'x'.repeat(998),
+                'a ' + 'x'.repeat(3000) + ' b',
+                'a' + ' '.repeat(1000) + 'b',
+                'a' + ' '.repeat(1000),
+                'a'.repeat(900) + ' '.repeat(90)
+            ]) {
+                for (const key of ['Subject', 'X-Custom']) {
+                    const line = encode(key, value);
+                    line.split('\r\n').forEach(part => assert.ok(part.length <= 78, part));
+                    assert.strictEqual(libmime.decodeWords(line.replace(/\r\n(?=\s)/g, '').substr(key.length + 2)), value);
+                }
+            }
+        });
+
+        it('should not encode text that fits the limit', () => {
+            for (const value of ['x'.repeat(997), 'word '.repeat(1000) + 'end', 'a' + ' '.repeat(500) + 'b']) {
+                const line = encode('Subject', value);
+                line.split('\r\n').forEach(part => assert.ok(part.length <= 998));
+                assert.strictEqual(line.replace(/\r\n(?=\s)/g, ''), 'Subject: ' + value);
+            }
+        });
+
+        it('should not encode a header that may have a syntax of its own', () => {
+            const value = 'addr=a@example.com; keydata=' + 'A'.repeat(2000);
+            assert.strictEqual(MimeNode.encodeHeaderValue('Autocrypt', value), value);
+        });
+    });
 });
