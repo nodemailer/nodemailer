@@ -2556,7 +2556,9 @@ class SMTPConnection extends EventEmitter {
      * @internal
      */
     _actionAUTH_CRAM_MD5(str: string, callback: SMTPConnectionCallback): void {
-        const challengeMatch = str.match(/^334\s+(.+)$/);
+        // The challenge starts at the first character that is not whitespace, so a line padded with
+        // spaces is read in one pass (GHSA-6jq5-7362-344c)
+        const challengeMatch = str.match(/^334[ \t]+(\S.*)$/);
 
         if (!challengeMatch) {
             return callback(this._formatError('Invalid login sequence while waiting for server challenge string', 'EAUTH', str, 'AUTH CRAM-MD5'));

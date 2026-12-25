@@ -354,6 +354,34 @@ describe('SMTP-Connection authentication', () => {
     });
 
     describe('AUTH CRAM-MD5', () => {
+        // GHSA-6jq5-7362-344c, the time used to grow with the square of the padding
+        it('refuses a challenge line padded with whitespace without blocking the event loop', (t, done) => {
+            const padding = ' '.repeat(500 * 1024);
+            startRawServer({ EHLO: '250-test\r\n250 AUTH CRAM-MD5\r\n', AUTH: '334 ' + padding + '\r\r\r\n' }, server => {
+                const client = createClient(server);
+                let elapsed = Infinity;
+
+                client.connect(() => {
+                    const handler = client._actionAUTH_CRAM_MD5;
+                    client._actionAUTH_CRAM_MD5 = function (this: typeof client, ...args) {
+                        const start = performance.now();
+                        handler.apply(this, args);
+                        elapsed = performance.now() - start;
+                    };
+                    client.login({ user: 'testuser', pass: 'testpass' }, err => {
+                        assert.strictEqual(err?.code, 'EAUTH');
+                        setImmediate(() => client.close());
+                    });
+                });
+
+                client.on('end', () => {
+                    finishRawServer(server, done, () => {
+                        assert.ok(elapsed < 1000, 'reading the challenge took ' + elapsed + 'ms');
+                    });
+                });
+            });
+        });
+
         it('answers the challenge with the RFC 2195 digest', (t, done) => {
             // the worked example from RFC 2195 section 2
             const challenge = '<1896.697170952@postoffice.reston.mci.net>';
