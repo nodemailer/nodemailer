@@ -5,7 +5,6 @@ import MimeNode, {
     type MimeNodeContent,
     type MimeNodeContentObject,
     type MimeNodeEnvelopeInput,
-    type MimeNodeHeaderMap,
     type MimeNodeHeaderValue,
     type MimeNodeHeaders,
     type MimeNodeOptions
@@ -319,7 +318,7 @@ class MailComposer {
      * @returns An object of arrays (`related` and `attached`)
      */
     getAttachments(findRelated?: boolean): MailComposerAttachments {
-        let eventObject: MailComposerIcalEvent | undefined;
+        let eventObject: MailComposerAttachment | undefined;
         const attachments = ([] as MailComposerAttachment[]).concat(this.mail.attachments || []).map((attachment, i) => {
             if (/^data:/i.test((attachment.path || attachment.href) as string)) {
                 attachment = this._processDataUrl(attachment);
@@ -401,12 +400,10 @@ class MailComposer {
             eventObject = Object.assign({}, this._getIcalEvent());
 
             eventObject.contentType = 'application/ics';
-            if (!eventObject.headers) {
-                eventObject.headers = {};
-            }
             eventObject.filename = eventObject.filename || 'invite.ics';
-            (eventObject.headers as MimeNodeHeaderMap)['Content-Disposition'] = 'attachment';
-            (eventObject.headers as MimeNodeHeaderMap)['Content-Transfer-Encoding'] = 'base64';
+            // not set through `headers`, the calendar alternative and the caller share that object
+            eventObject.contentDisposition = 'attachment';
+            eventObject.contentTransferEncoding = 'base64';
         }
 
         if (!findRelated) {

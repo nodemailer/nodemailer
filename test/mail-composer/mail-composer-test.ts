@@ -1079,8 +1079,8 @@ describe('MailComposer unit tests', () => {
                 '\r\n' +
                 '----_NmP-test-Part_1\r\n' +
                 'Content-Type: application/ics; name=invite.ics\r\n' +
-                'Content-Disposition: attachment; filename=invite.ics\r\n' +
                 'Content-Transfer-Encoding: base64\r\n' +
+                'Content-Disposition: attachment; filename=invite.ics\r\n' +
                 '\r\n' +
                 'dGVzdA==\r\n' +
                 '----_NmP-test-Part_1--\r\n';
@@ -1092,6 +1092,40 @@ describe('MailComposer unit tests', () => {
                 done();
             });
         });
+
+        for (const [form, headers] of [
+            ['an object', { 'X-Event': 'yes' }],
+            ['a list', [{ key: 'X-Event', value: 'yes' }]]
+        ] as const) {
+            it(`should keep the calendar alternative inline when icalEvent headers are ${form}`, (t, done) => {
+                const original = structuredClone(headers);
+                const mail = new MailComposer({ text: 'def', icalEvent: { method: 'REQUEST', content: 'test', headers: headers as any } }).compile();
+                mail.build((err, message) => {
+                    assert.ok(!err);
+                    const parts = message.toString().split(/\r\n--[^\r\n]+\r\n/);
+                    const headersOf = (type: string) =>
+                        parts
+                            .map(part => part.split('\r\n\r\n')[0].replace(/\r\n[ \t]+/g, ' '))
+                            .find(part => part.startsWith('Content-Type: ' + type))
+                            ?.split('\r\n');
+
+                    assert.deepStrictEqual(headersOf('text/calendar'), [
+                        'Content-Type: text/calendar; charset=utf-8; method=REQUEST',
+                        'X-Event: yes',
+                        'Content-Transfer-Encoding: 7bit'
+                    ]);
+                    assert.deepStrictEqual([...(headersOf('application/ics') || [])].sort(), [
+                        'Content-Disposition: attachment; filename=invite.ics',
+                        'Content-Transfer-Encoding: base64',
+                        'Content-Type: application/ics; name=invite.ics',
+                        'X-Event: yes'
+                    ]);
+                    // the object belongs to the caller
+                    assert.deepStrictEqual(headers, original);
+                    done();
+                });
+            });
+        }
 
         it('should load icalEvent from file for both alternative and attachment parts', (t, done) => {
             let data = {
