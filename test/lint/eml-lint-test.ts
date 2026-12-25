@@ -94,6 +94,10 @@ const cases: Record<string, Record<string, Case>> = {
                 post: [['https://example.com/post', { url: 'admin@example.com?subject=post', comment: 'Õ' }]]
             }
         }),
+        'list header from a flat array': mail(
+            { list: { help: ['https://example.com/help', 'admin@example.com'] } },
+            { 'list/field-duplicate': 'an array adds a header for every entry, a nested array joins them' }
+        ),
         'one-click unsubscribe': {
             ...mail({ list: { unsubscribe: 'https://example.com/u' }, headers: { 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),
             unsigned: { 'list/one-click-signed': 'requires a DKIM signature' }
