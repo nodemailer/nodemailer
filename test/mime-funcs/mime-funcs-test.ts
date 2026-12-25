@@ -1110,6 +1110,28 @@ describe('Mime-Funcs Tests', { timeout: 50 * 1000 }, () => {
             assert.strictEqual(mimeFuncs.foldLines(word + ' b c', 76, true), word + ' \r\nb c');
         });
 
+        it('should not make a folded line of white space only', () => {
+            for (const [before, spaces, after] of [
+                ['a', 120, 'b'],
+                ['a', 75, 'b'],
+                ['a', 76, 'b c'],
+                ['a', 400, 'b'],
+                ['a', 200, ''],
+                ['a'.repeat(100), 1, ''],
+                ['a'.repeat(100), 90, ''],
+                ['', 200, 'b'],
+                ['a', 150, 'b' + ' '.repeat(150) + 'c' + ' '.repeat(150)]
+            ] as const) {
+                for (const space of [' ', '\t']) {
+                    const value = 'Subject: ' + before + space.repeat(spaces) + after;
+                    const folded = mimeFuncs.foldLines(value, 76);
+                    // unfolding gives the same value back
+                    assert.strictEqual(folded.replace(/\r\n(?=[ \t])/g, ''), value);
+                    folded.split('\r\n').forEach(line => assert.match(line, /[^ \t]/));
+                }
+            }
+        });
+
         it('should not fold a line that fits exactly', () => {
             assert.strictEqual(mimeFuncs.foldLines('a'.repeat(76), 76), 'a'.repeat(76));
         });

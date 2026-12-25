@@ -902,7 +902,11 @@ export function foldLines(str: string, lineLength?: number, afterSpace?: boolean
             result += line;
             break;
         }
-        if ((match = line.match(/^[^\n\r]*(\r?\n|\r)/))) {
+        if (!afterSpace && /^[ \t]+$/.test(line)) {
+            // a folded line must not be made up of white space only (RFC 5322 section 3.2.2),
+            // so the line runs on to the end of the word that follows
+            line = (str.substr(pos).match(/^[ \t]*\S*/) as RegExpMatchArray)[0];
+        } else if ((match = line.match(/^[^\n\r]*(\r?\n|\r)/))) {
             line = match[0];
             result += line;
             pos += line.length;
@@ -915,6 +919,11 @@ export function foldLines(str: string, lineLength?: number, afterSpace?: boolean
 
         result += line;
         pos += line.length;
+        if (!afterSpace && /^[ \t]+$/.test(str.substr(pos))) {
+            // nothing but white space is left, it can not have a line of its own either
+            result += str.substr(pos);
+            break;
+        }
         if (pos < len) {
             result += '\r\n';
         }
