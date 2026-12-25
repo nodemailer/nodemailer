@@ -1831,6 +1831,16 @@ class MimeNode {
             case 'Reply-To':
                 return this._convertAddresses(this._parseAddresses(value as MimeNodeAddressInput));
 
+            // A custom header that holds addresses (RFC 8098 section 2.1). These are not recipients
+            // of the message, so an entry that names no mailbox is not reported as refused, the
+            // value is kept as the text it is instead
+            case 'Disposition-Notification-To': {
+                const text = (value || '').toString().replace(/\r?\n|\r/g, ' ');
+                const addresses: MimeNodeAddress[] = [];
+                const refused = this._collectAddresses(text, addresses, new Set());
+                return refused.length || !addresses.length ? this._encodeHeaderText(text) : this._convertAddresses(this._parseAddresses(text));
+            }
+
             // values enclosed in <>
             case 'Message-ID':
             case 'In-Reply-To':

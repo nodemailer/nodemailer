@@ -3621,4 +3621,30 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             { name: '=?UTF-8?Q?J=C3=B5geva?=', group: [{ address: 'a@example.com', name: '' }] }
         ]);
     });
+
+    describe('Disposition-Notification-To', () => {
+        it('should encode only the names', () => {
+            const encode = (value: string) => MimeNode.encodeHeaderValue('disposition-notification-to', value);
+            assert.strictEqual(encode('Jõgeva <a@example.com>'), '=?UTF-8?Q?J=C3=B5geva?= <a@example.com>');
+            assert.strictEqual(encode('a@jõgeva.ee, "B, C" <b@example.com>'), 'a@xn--jgeva-dua.ee, "B, C" <b@example.com>');
+            assert.strictEqual(encode('a@example.com\r\nX-Injected: 1'), 'a@example.com X-Injected: 1');
+        });
+
+        it('should keep a value that is not all addresses as text', () => {
+            const encode = (value: string) => MimeNode.encodeHeaderValue('Disposition-Notification-To', value);
+            assert.strictEqual(encode('nobody'), 'nobody');
+            assert.strictEqual(encode('a@example.com, nobody'), 'a@example.com, nobody');
+            assert.strictEqual(encode(''), '');
+        });
+
+        it('should not add recipients', async () => {
+            const node = new MimeNode('text/plain').setHeader({
+                from: 'a@example.com',
+                to: 'b@example.com',
+                'Disposition-Notification-To': { value: 'Õ <c@example.com>' }
+            });
+            assert.match((await node.build()).toString(), /^Disposition-Notification-To: =\?UTF-8\?B\?w5U=\?= <c@example\.com>\r$/m);
+            assert.deepStrictEqual(node.getEnvelope(), { from: 'a@example.com', to: ['b@example.com'] });
+        });
+    });
 });
