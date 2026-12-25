@@ -3578,4 +3578,37 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             assert.strictEqual(MimeNode.encodeHeaderValue('Autocrypt', value), value);
         });
     });
+
+    describe('transfer encoding of a multipart', () => {
+        const build = async (encoding: string | undefined, contentType = 'message/rfc822', headers = {}) => {
+            const root = new MimeNode('multipart/mixed', { baseBoundary: 'b' }).setHeader(headers);
+            root.createChild('text/plain').setContent('x');
+            const inner = root.createChild('multipart/mixed');
+            const part = inner.createChild(contentType).setContent(Buffer.from('Subject: x\r\n\r\nõ'));
+            if (encoding) {
+                part.setHeader('Content-Transfer-Encoding', encoding);
+            }
+            const message = (await root.build()).toString();
+            return message
+                .split(/^--.*$/m)
+                .filter(entity => /^Content-Type: multipart/m.test(entity))
+                .map(entity => (entity.match(/^Content-Transfer-Encoding: (.*)$/m) || [])[1]);
+        };
+
+        it('should label every multipart around an unencoded part', async () => {
+            assert.deepStrictEqual(await build('8bit'), ['8bit', '8bit']);
+            assert.deepStrictEqual(await build('binary'), ['binary', 'binary']);
+        });
+
+        it('should not label a multipart when the parts are 7bit data', async () => {
+            assert.deepStrictEqual(await build('7bit'), [undefined, undefined]);
+            assert.deepStrictEqual(await build(undefined, 'image/png'), [undefined, undefined]);
+            // text is encoded instead
+            assert.deepStrictEqual(await build('8bit', 'text/plain'), [undefined, undefined]);
+        });
+
+        it('should keep the label the caller has set', async () => {
+            assert.deepStrictEqual(await build('8bit', 'message/rfc822', { 'Content-Transfer-Encoding': 'binary' }), ['binary', '8bit']);
+        });
+    });
 });

@@ -821,6 +821,29 @@ class MimeNode {
     }
 
     /**
+     * Returns the transfer encoding a multipart needs because of the parts that go out without
+     * being encoded (RFC 2045 section 6.4)
+     *
+     * @return '8bit' or 'binary', false when every part is 7bit data
+     * @internal
+     */
+    _getUnencodedLabel(): string | false {
+        let label: string | false = false;
+        for (const child of this.childNodes) {
+            const contentType = (child.getHeader('Content-Type') || '').toString().trim();
+            const encoding = child.childNodes.length
+                ? child._getUnencodedLabel()
+                : // text is always encoded unless it is 7bit, whatever its header says
+                  child.content && !/^text\//i.test(contentType) && child.getTransferEncoding();
+            if (encoding === 'binary') {
+                return encoding;
+            }
+            label = encoding === '8bit' ? encoding : label;
+        }
+        return label;
+    }
+
+    /**
      * Builds the header block for the mime node. Append \r\n\r\n before writing the content
      *
      * @returns Headers
@@ -831,6 +854,12 @@ class MimeNode {
 
         if (transferEncoding) {
             this.setHeader('Content-Transfer-Encoding', transferEncoding);
+        } else if (this.childNodes.length && !this.getHeader('Content-Transfer-Encoding')) {
+            // without a label a multipart is 7bit, which is wrong when a part of it is not
+            const unencoded = this._getUnencodedLabel();
+            if (unencoded) {
+                this.setHeader('Content-Transfer-Encoding', unencoded);
+            }
         }
 
         if (this.filename && !this.getHeader('Content-Disposition')) {
