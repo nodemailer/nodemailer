@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## [11.2.1](https://github.com/nodemailer/nodemailer/compare/v11.2.0...v11.2.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **dkim:** fold the list of signed fields to keep lines within 78 characters ([195ae66](https://github.com/nodemailer/nodemailer/commit/195ae6638f7e3bade66a64e79f20f5fe65dbe1ed))
+* **dkim:** sign a bare CR as the CRLF it is sent as ([816c3e9](https://github.com/nodemailer/nodemailer/commit/816c3e95eb70eaf54f4112b03e440d483bfff477))
+* **mail-composer:** keep the charset of a data URI and name binary attachments .bin ([63de479](https://github.com/nodemailer/nodemailer/commit/63de4795dc48970250bbd815c03a2ad2ef373b91))
+* **mail-composer:** use CRLF line breaks in base64 encoded message text ([75a71b9](https://github.com/nodemailer/nodemailer/commit/75a71b915adb27bb7bc16650e813de2641c50832))
+* **mime-funcs:** do not fold a header into a line of white space only ([e8037cb](https://github.com/nodemailer/nodemailer/commit/e8037cb59320d024b14d124b23b6889ea6f1cf85))
+* **mime-node:** convert a date string to the format of the Date header ([d82b770](https://github.com/nodemailer/nodemailer/commit/d82b7708d16b72f8564be0d521c4e17809bbede6))
+* **mime-node:** encode Disposition-Notification-To as addresses ([df9da38](https://github.com/nodemailer/nodemailer/commit/df9da38c6b900d8fdeff56f4c0d6e12488dd864f))
+* **mime-node:** encode header text that does not fit the line length limit ([00eb1c7](https://github.com/nodemailer/nodemailer/commit/00eb1c7bf419411e2f8e7e054687b48937c68a6a))
+* **mime-node:** label a multipart that has an 8bit or binary part ([dc44aa3](https://github.com/nodemailer/nodemailer/commit/dc44aa3399a706c56672098f624ca9a9e7e559d8))
+* **mime-node:** separate an encoded group name from the colon ([490dbb2](https://github.com/nodemailer/nodemailer/commit/490dbb2fafb1c3b8ad34181449662a4e32d6fc55))
+
 ## [11.2.0](https://github.com/nodemailer/nodemailer/compare/v11.1.0...v11.2.0) (2026-12-25)
 
 
