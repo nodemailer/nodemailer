@@ -424,10 +424,10 @@ describe('DKIM signatures verified by mailauth', { timeout: 100 * 1000, skip: ma
         privateKey: keyPair.privateKey.export({ type: 'pkcs1', format: 'pem' }) as string
     });
 
-    const signMessage = (input: Buffer | string): Promise<Buffer> =>
+    const signMessage = (input: Buffer | string, headerFieldNames?: string): Promise<Buffer> =>
         new Promise((resolve, reject) => {
             const chunks: Buffer[] = [];
-            const output = dkim.sign(input);
+            const output = dkim.sign(input, { headerFieldNames });
             output.on('data', chunk => chunks.push(chunk));
             output.on('error', reject);
             output.on('end', () => resolve(Buffer.concat(chunks)));
@@ -480,5 +480,19 @@ describe('DKIM signatures verified by mailauth', { timeout: 100 * 1000, skip: ma
         const signed = await signMessage('From: a@example.com\r\nSubject: x\r\n\r\nabc\r\n');
         const tampered = Buffer.from(signed.toString().replace('Subject: x', 'Subject: y'));
         assert.notDeepStrictEqual(await verify(tampered), ['pass']);
+    });
+
+    it('should produce a signature that does not verify once an over-signed header is added', async () => {
+        const message = 'X-A: 1\r\nX-A: 2\r\nFrom: a@example.com\r\nSubject: x\r\n\r\nabc\r\n';
+        const verifyWith = async (signed: Buffer, header: string) => (await verify(Buffer.concat([Buffer.from(header), signed])))[0];
+
+        const signed = await signMessage(message, 'From:From:Subject:Subject:Cc:Cc:X-A:X-A:X-A');
+        assert.strictEqual(await verifyWith(signed, ''), 'pass');
+        assert.strictEqual(await verifyWith(signed, 'X-Other: 1\r\n'), 'pass');
+        const added = ['Subject: other\r\n', 'Cc: other@example.net\r\n', 'X-A: 3\r\n'];
+        assert.deepStrictEqual(await Promise.all(added.map(header => verifyWith(signed, header))), ['fail', 'fail', 'fail']);
+
+        // names listed once are not over-signed
+        assert.strictEqual(await verifyWith(await signMessage(message, 'From:Subject:Cc'), 'Subject: other\r\n'), 'pass');
     });
 });

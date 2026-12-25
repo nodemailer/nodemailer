@@ -264,4 +264,31 @@ describe('DKIM relaxed header canonicalization', () => {
         const b = ((signature as string).match(/b=([^;]+)$/) as RegExpMatchArray)[1].replace(/\s+/g, '');
         assert.ok(crypto.createVerify('RSA-SHA256').update(signedData).verify(publicKey, b, 'base64'));
     });
+
+    describe('over-signing', () => {
+        const from = { key: 'from', line: 'From: a@example.com' };
+        const subject = { key: 'subject', line: 'Subject: original' };
+
+        it('should list a repeated name as many times as it is given', () => {
+            assert.deepStrictEqual(sign.relaxedHeaders([from, subject], 'From:FROM : subject:Cc:cc:Reply-To'), {
+                headers: 'from:a@example.com\r\nsubject:original\r\n',
+                fieldNames: 'from:from:subject:cc:cc'
+            });
+        });
+
+        it('should cover every field of a repeated name from bottom to top', () => {
+            const headers = [{ key: 'x-a', line: 'X-A: 1' }, { key: 'x-a', line: 'X-A: 2' }, { key: 'x-a', line: 'X-A: 3' }, from];
+            assert.deepStrictEqual(sign.relaxedHeaders(headers, 'from:x-a:x-a'), {
+                headers: 'from:a@example.com\r\nx-a:3\r\nx-a:2\r\nx-a:1\r\n',
+                fieldNames: 'from:x-a:x-a:x-a'
+            });
+            // a name listed once covers the last one, as before
+            assert.deepStrictEqual(sign.relaxedHeaders(headers, 'from:x-a'), { headers: 'from:a@example.com\r\nx-a:3\r\n', fieldNames: 'from:x-a' });
+        });
+
+        it('should leave out skipped names and names that can not be a header field', () => {
+            assert.strictEqual(sign.relaxedHeaders([from, subject], 'from:from:cc:cc:x;b=y:x;b=y:x y:x y::').fieldNames, 'from:from:cc:cc');
+            assert.strictEqual(sign.relaxedHeaders([from, subject], 'from:from:cc:cc', 'cc').fieldNames, 'from:from');
+        });
+    });
 });

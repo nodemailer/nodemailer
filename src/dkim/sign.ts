@@ -33,7 +33,12 @@ export interface DKIMKey {
 }
 
 export interface DKIMSignOptions extends DKIMKey {
-    /** Colon separated list of header field names to sign, defaults to the RFC4871 list */
+    /**
+     * Colon separated list of header field names to sign, defaults to the RFC4871 list. A name
+     * listed more than once is over-signed: it appears in h= as many times as it is listed or as
+     * the message has that field, whichever is more ('From:From'), so the signature breaks when
+     * another such field is added in transit
+     */
     headerFieldNames?: string | undefined;
     /** Colon separated list of header field names to leave out of the signature */
     skipFields?: string | undefined;
@@ -125,10 +130,14 @@ function generateDKIMHeader(domainName: string | undefined, keySelector: string 
     return mimeFuncs.foldLines('DKIM-Signature: ' + dkim, 76) + ';\r\n b=';
 }
 
+// A field name that can be listed in h= although the message has no such field: RFC 5322 ftext
+// without the tag list delimiters
+const OVERSIGN_FIELD_NAME = /^[\x21-\x39\x3c\x3e-\x7e]+$/;
+
 function relaxedHeaders(headers: MessageParserHeaderLine[], fieldNames?: string, skipFields?: string): DKIMRelaxedHeaders {
-    const includedFields = new Set<string>();
+    // how many times each field name is listed
+    const includedFields = new Map<string, number>();
     const skip = new Set<string>();
-    const headerFields = new Map<string, string>();
 
     (skipFields || '')
         .toLowerCase()
@@ -140,25 +149,29 @@ function relaxedHeaders(headers: MessageParserHeaderLine[], fieldNames?: string,
     (fieldNames || '')
         .toLowerCase()
         .split(':')
-        .filter(field => !skip.has(field.trim()))
+        .map(field => field.trim())
+        .filter(field => !skip.has(field))
         .forEach(field => {
-            includedFields.add(field.trim());
+            includedFields.set(field, (includedFields.get(field) || 0) + 1);
         });
 
-    for (let i = headers.length - 1; i >= 0; i--) {
-        const line = headers[i];
-        // only include the first value from bottom to top
-        if (includedFields.has(line.key) && !headerFields.has(line.key)) {
-            headerFields.set(line.key, relaxedHeaderLine(line.line));
-        }
-    }
-
+    // a verifier takes the fields of a repeated name from bottom to top
+    const bottomUp = headers.slice().reverse();
     const headersList: string[] = [];
     const fields: string[] = [];
-    includedFields.forEach(field => {
-        if (headerFields.has(field)) {
+    includedFields.forEach((listed, field) => {
+        const present = bottomUp.filter(header => header.key === field);
+        // a name listed once covers only the last field of that name
+        const lines = listed > 1 ? present : present.slice(0, 1);
+        lines.forEach(header => {
             fields.push(field);
-            headersList.push(field + ':' + headerFields.get(field));
+            headersList.push(field + ':' + relaxedHeaderLine(header.line));
+        });
+        // over-signing (RFC 6376 sections 5.4.2 and 8.15), these add nothing to the hashed data
+        if (listed > 1 && OVERSIGN_FIELD_NAME.test(field)) {
+            for (let i = lines.length; i < listed; i++) {
+                fields.push(field);
+            }
         }
     });
 
