@@ -97,6 +97,26 @@ describe('DKIM Sign Tests', () => {
         );
     });
 
+    it('should fold the list of signed fields at the colons', () => {
+        const names = ['from', 'subject', 'x-' + 'a'.repeat(90), ...Array.from({ length: 40 }, (_, i) => 'x-field-' + i)];
+        const headerLines = names.map(key => ({ key, line: key + ': value' }));
+        const dkimField = sign(headerLines, 'sha256', 'z6TUz85EdYrACGMHYgZhJGvVy5oQI0dooVMKa2ZT7c4=', {
+            domainName: 'node.ee',
+            keySelector: 'dkim',
+            privateKey,
+            headerFieldNames: names.join(':')
+        }) as string;
+
+        const lines = dkimField.split('\r\n');
+        // only the name that does not fit on any line makes a line longer
+        assert.deepStrictEqual(
+            lines.filter(line => line.length > 78),
+            [' x-' + 'a'.repeat(90) + ':']
+        );
+        lines.slice(1).forEach(line => assert.match(line, /^ \S/));
+        assert.strictEqual(dkimField.replace(/\s+/g, '').match(/;h=([^;]*);b=/)![1], names.join(':'));
+    });
+
     it('should return false when the private key can not sign', () => {
         // an unusable key must not throw out of sign(): the caller treats false as
         // "no signature" and sends the message unsigned rather than failing the send

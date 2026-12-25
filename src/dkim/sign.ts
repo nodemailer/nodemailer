@@ -123,11 +123,29 @@ function generateDKIMHeader(domainName: string | undefined, keySelector: string 
         'd=' + shared.normalizeDomain(cleanTagValue(domainName), false),
         'q=dns/txt',
         's=' + cleanTagValue(keySelector),
-        'bh=' + bodyHash,
-        'h=' + cleanTagValue(fieldNames)
+        'bh=' + bodyHash
     ].join('; ');
 
-    return mimeFuncs.foldLines('DKIM-Signature: ' + dkim, 76) + ';\r\n b=';
+    return mimeFuncs.foldLines('DKIM-Signature: ' + dkim, 76) + ';\r\n ' + foldFieldNames(cleanTagValue(fieldNames)) + ';\r\n b=';
+}
+
+/**
+ * Builds the h= tag. The list has no whitespace to fold at, but RFC 6376 section 3.5 allows
+ * folding whitespace around its colons
+ */
+function foldFieldNames(fieldNames: string): string {
+    const lines: string[] = [];
+    let line = 'h=';
+    // every name but the last one keeps the colon after it
+    fieldNames.split(/(?<=:)/).forEach((entry, i) => {
+        // the line starts with a space, and the last one ends with a semicolon
+        if (i && line.length + entry.length > 74) {
+            lines.push(line);
+            line = '';
+        }
+        line += entry;
+    });
+    return lines.concat(line).join('\r\n ');
 }
 
 // A field name that can be listed in h= although the message has no such field: RFC 5322 ftext
