@@ -1,5 +1,13 @@
 import * as shared from '../shared/index.js';
-import MimeNode, { type MimeNodeAddress, type MimeNodeAddressInput, type MimeNodeHeaders, type MimeNodePreparedHeaderValue } from '../mime-node/index.js';
+import MimeNode, {
+    type MimeNodeAddress,
+    type MimeNodeAddressInput,
+    type MimeNodeHeader,
+    type MimeNodeHeaderMap,
+    type MimeNodeHeaders,
+    type MimeNodeHeaderValue,
+    type MimeNodePreparedHeaderValue
+} from '../mime-node/index.js';
 import * as mimeFuncs from '../mime-funcs/index.js';
 import type {
     MailComposerAlternative,
@@ -119,6 +127,29 @@ const copyEntry = (entry: unknown): unknown =>
         ? shared.copyOwnKeys({}, entry)
         : entry;
 
+// Custom headers may also be a {key, value} pair or a list of them, see MimeNode.addHeader. Returns
+// them keyed by header name, with every value of a repeated header in a list
+const keyedHeaders = (headers: MimeNodeHeaders | undefined): MimeNodeHeaderMap => {
+    const pair = headers as MimeNodeHeader | undefined;
+    if (!Array.isArray(headers) && !(pair?.key && pair.value)) {
+        return (headers || {}) as MimeNodeHeaderMap;
+    }
+
+    const values = new Map<string, MimeNodeHeaderValue[]>();
+    for (const entry of ([] as MimeNodeHeader[]).concat(headers as MimeNodeHeader | MimeNodeHeader[])) {
+        if (!entry || shared.isProtoKey(entry.key)) {
+            continue;
+        }
+        const list = values.get(entry.key);
+        if (list) {
+            list.push(entry.value);
+        } else {
+            values.set(entry.key, [entry.value]);
+        }
+    }
+    return Object.fromEntries([...values].map(([key, list]) => [key, list.length > 1 ? list.flat() : list[0]])) as MimeNodeHeaderMap;
+};
+
 export default class MailMessage<T = SentMessageInfo> {
     mailer: Mail<T>;
     data: MailMessageData;
@@ -147,8 +178,12 @@ export default class MailMessage<T = SentMessageInfo> {
         // createTransport, so it needs the same treatment as `data` above
         shared.copyOwnKeys(this.data, defaults, key => hasOwn(this.data, key));
 
-        // headers is a special case. Allow setting individual default headers
-        shared.copyOwnKeys(this.data.headers, defaults.headers, key => hasOwn(this.data.headers as MimeNodeHeaders, key));
+        // headers is a special case. Allow setting individual default headers. They go into a copy,
+        // the caller may send the same headers object through another transporter
+        if (defaults.headers) {
+            const headers = shared.copyOwnKeys({} as MimeNodeHeaderMap, keyedHeaders(this.data.headers));
+            this.data.headers = shared.copyOwnKeys(headers, keyedHeaders(defaults.headers), key => hasOwn(headers, key));
+        }
 
         // A send writes into its attachment and alternative lists: attachDataUrls adds the images
         // it converts and resolveAll replaces each content value with what it read. A list may be
@@ -413,11 +448,12 @@ export default class MailMessage<T = SentMessageInfo> {
         }
 
         data.normalizedHeaders = {};
-        Object.keys(data.headers || {}).forEach(key => {
+        const headers = keyedHeaders(data.headers);
+        Object.keys(headers).forEach(key => {
             if (shared.isProtoKey(key)) {
                 return;
             }
-            let value = ([] as any[]).concat(data.headers[key] || []).shift();
+            let value = ([] as any[]).concat(headers[key] || []).shift();
             value = (value && value.value) || value;
             if (value) {
                 if (['references', 'in-reply-to', 'message-id', 'content-id'].includes(key)) {

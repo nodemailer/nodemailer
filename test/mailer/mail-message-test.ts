@@ -97,6 +97,53 @@ describe('MailMessage Tests', () => {
             assert.deepStrictEqual(message.data.headers, { 'x-a': 'own', 'x-b': '2' });
         });
 
+        it('should not write the default headers into the headers of the caller', () => {
+            const headers = Object.freeze({ 'x-a': 'own' });
+            const headersWith = (value: string) => new MailMessage({ options: {}, _defaults: { headers: { 'x-t': value } } } as any, { headers }).data.headers;
+
+            assert.deepStrictEqual(headersWith('one'), { 'x-a': 'own', 'x-t': 'one' });
+            assert.deepStrictEqual(headersWith('two'), { 'x-a': 'own', 'x-t': 'two' });
+        });
+
+        describe('headers given as {key, value} pairs', () => {
+            const headersOf = (defaults: any, headers?: any) =>
+                new MailMessage({ options: {}, _defaults: { headers: defaults } } as any, headers ? { headers } : {}).data.headers;
+            const list = () => [
+                { key: 'x-a', value: '1' },
+                { key: 'x-b', value: '2' },
+                { key: 'x-a', value: '3' }
+            ];
+
+            it('should key the default headers by name', () => {
+                assert.deepStrictEqual(headersOf(list()), { 'x-a': ['1', '3'], 'x-b': '2' });
+                assert.deepStrictEqual(headersOf(list(), { 'x-a': 'own' }), { 'x-a': 'own', 'x-b': '2' });
+                assert.deepStrictEqual(headersOf({ key: 'x-a', value: '1' }), { 'x-a': '1' });
+            });
+
+            it('should add the default headers a message list does not have', () => {
+                const headers = list();
+                assert.deepStrictEqual(headersOf({ 'x-a': 'default', 'x-c': '4' }, headers), { 'x-a': ['1', '3'], 'x-b': '2', 'x-c': '4' });
+                assert.deepStrictEqual(headers, list(), 'the list belongs to the caller');
+            });
+
+            it('should pass a message list on as it is without default headers', () => {
+                const headers = list();
+                assert.strictEqual(headersOf(undefined, headers), headers);
+            });
+
+            it('should not take a prototype from a list', () => {
+                const headers: any = headersOf({ 'x-a': '1' }, [null, { key: '__proto__', value: { injected: 'yes' } }]);
+                assert.deepStrictEqual(headers, { 'x-a': '1' });
+                assert.strictEqual(Object.getPrototypeOf(headers), Object.prototype);
+            });
+
+            it('should send them', async () => {
+                const message = { from: 'a@example.com', to: 'b@example.com', text: 'hi' };
+                const raw = await nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'unix' }, { headers: list() }).sendMail(message);
+                assert.match(raw.message.toString(), /^X-A: 1\nX-A: 3\nX-B: 2\nFrom: /);
+            });
+        });
+
         it('should not let message data reopen an access flag set in the defaults', () => {
             // `defaults` is the only channel a transporter plugin has for the sandbox, and the
             // defaults copy leaves a key alone when the message already set one
@@ -530,6 +577,19 @@ describe('MailMessage content handling', () => {
                     'x-prepared': 'prepared value',
                     references: '<a@example.com> <b@example.com>'
                 });
+                done();
+            });
+        });
+
+        it('should flatten a list of {key, value} headers', (t, done) => {
+            const headers = [
+                { key: 'x-a', value: 'first' },
+                { key: 'x-a', value: 'second' },
+                { key: 'references', value: '<a@example.com> b@example.com' }
+            ];
+            compiled({ from: 'a@example.com', to: 'b@example.com', headers }).normalize((err, data) => {
+                assert.ok(!err);
+                assert.deepStrictEqual(data.normalizedHeaders, { 'x-a': 'first', references: '<a@example.com> <b@example.com>' });
                 done();
             });
         });
