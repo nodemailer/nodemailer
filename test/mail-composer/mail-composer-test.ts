@@ -1527,8 +1527,7 @@ describe('MailComposer unit tests', () => {
             assert.strictEqual(attachments.attached[2].filename, 'report.pdf');
             assert.strictEqual(attachments.attached[3].filename, 'report.pdf');
             // a path that ends with a separator has no basename to use, so the generated name is used instead
-            // ('*' is what the extension detection gives for the octet-stream default)
-            assert.strictEqual(attachments.attached[4].filename, 'attachment-5.*');
+            assert.strictEqual(attachments.attached[4].filename, 'attachment-5.bin');
         });
 
         it('should keep the request headers and tls settings of an href attachment', () => {
@@ -2041,6 +2040,29 @@ describe('MailComposer ReDoS Protection Tests', () => {
                 .compile()
                 .build();
             assert.ok(message.toString().includes(content.toString('base64')));
+        });
+    });
+
+    describe('attachments without a filename', () => {
+        const attached = (path: string) => {
+            const { contentType, filename } = new MailComposer({ attachments: [{ path }] }).getAttachments().attached[0];
+            return [contentType, filename];
+        };
+
+        it('should use the bin extension for binary data', () => {
+            assert.strictEqual(new MailComposer({ attachments: [{ content: 'x' }] }).getAttachments().attached[0].filename, 'attachment-1.bin');
+        });
+
+        it('should keep the charset of a data URI', () => {
+            assert.deepStrictEqual(attached('data:text/plain;charset=utf-8,j%C3%B5'), ['text/plain; charset=utf-8', 'attachment-1.txt']);
+            assert.deepStrictEqual(attached('data:text/csv;Charset="ISO-8859-1";base64,9Q=='), ['text/csv; charset=ISO-8859-1', 'attachment-1.csv']);
+            assert.deepStrictEqual(attached('data:text/plain,x'), ['text/plain', 'attachment-1.txt']);
+        });
+
+        it('should drop a charset that is not a token', () => {
+            for (const charset of ['a b', 'a\r\nX-Injected: 1', '"', '']) {
+                assert.deepStrictEqual(attached('data:text/plain;charset=' + charset + ',x'), ['text/plain', 'attachment-1.txt']);
+            }
         });
     });
 });

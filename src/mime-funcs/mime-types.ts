@@ -87,7 +87,7 @@ const mimeTypes = new Map<string, string | string[]>([
     ['application/mswrite', 'wri'],
     ['application/mxf', 'mxf'],
     ['application/netmc', 'mcp'],
-    ['application/octet-stream', ['*']],
+    ['application/octet-stream', 'bin'],
     ['application/oda', 'oda'],
     ['application/oebps-package+xml', 'opf'],
     ['application/ogg', 'ogx'],
@@ -2075,7 +2075,8 @@ export function detectExtension(mimeType?: string | false): string {
     if (!mimeType) {
         return defaultExtension;
     }
-    const parts = mimeType.toLowerCase().trim().split('/');
+    // the parameters, such as a charset, are not a part of the type
+    const parts = mimeType.split(';')[0].toLowerCase().trim().split('/');
     const rootType = (parts.shift() as string).trim();
     const subType = parts.join('/').trim();
 

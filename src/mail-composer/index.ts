@@ -219,6 +219,15 @@ function fitsSevenBit(content: unknown): boolean {
     return true;
 }
 
+/**
+ * Returns the content type of a data URI with the charset it declares, if that is a valid token
+ */
+function dataUriContentType(parsed: ParsedDataURI): string {
+    const key = Object.keys(parsed.params).find(key => key.toLowerCase() === 'charset');
+    const charset = key ? parsed.params[key].replace(/^"(.*)"$/, '$1') : '';
+    return parsed.contentType + (/^[\w!#$%&'*+.^`{|}~-]+$/.test(charset) ? '; charset=' + charset : '');
+}
+
 class MailComposer {
     mail: MailComposerOptions;
     message: MimeNode | false;
@@ -856,7 +865,7 @@ class MailComposer {
         }
 
         element.content = parsedDataUri.data;
-        element.contentType = element.contentType || parsedDataUri.contentType;
+        element.contentType = element.contentType || dataUriContentType(parsedDataUri);
 
         if ('path' in element) {
             element.path = false;
