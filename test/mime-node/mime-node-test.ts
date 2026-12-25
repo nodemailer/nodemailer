@@ -3647,4 +3647,36 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             assert.deepStrictEqual(node.getEnvelope(), { from: 'a@example.com', to: ['b@example.com'] });
         });
     });
+
+    describe('date strings', () => {
+        const encode = (value: string) => MimeNode.encodeHeaderValue('Date', value);
+
+        it('should convert other formats', () => {
+            const date = new Date('2026-12-25T10:00:00Z');
+            for (const value of [
+                '2026-12-25T10:00:00Z',
+                '2026-12-25T10:00:00.000Z',
+                JSON.parse(JSON.stringify({ date })).date,
+                '2026-12-25T12:00:00+02:00',
+                'Fri, 25 Dec 2026 10:00:00 GMT',
+                'Fri, 25 Dec 2026 05:00:00 EST',
+                date.toString()
+            ]) {
+                assert.strictEqual(encode(value), 'Fri, 25 Dec 2026 10:00:00 +0000', value);
+            }
+            assert.strictEqual(encode('2026-12-25'), 'Fri, 25 Dec 2026 00:00:00 +0000');
+        });
+
+        it('should keep a valid date with its time zone', () => {
+            for (const value of ['Fri, 25 Dec 2026 12:00:00 +0200', '25 Dec 2026 12:00 -0500', 'Fri, 25 Dec 2026 12:00:00 +0200 (EET)']) {
+                assert.strictEqual(encode(value), value);
+            }
+        });
+
+        it('should keep a value that is not a date', () => {
+            for (const value of ['garbage', 'garbage 1', '12345', '2026-99-99', 'Dec 99 2026 foo', '']) {
+                assert.strictEqual(encode(value), value);
+            }
+        });
+    });
 });

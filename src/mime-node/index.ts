@@ -206,6 +206,15 @@ export type MimeNodeProcessFunc = (input: Readable) => Readable;
  */
 export type MimeNodeBuildCallback = (err: NodemailerError | null, message: Buffer) => void;
 
+const MONTH = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)';
+
+// A date in the format of RFC 5322 section 3.3, with an optional comment
+const MESSAGE_DATE = new RegExp(`^(?:[a-z]{3}, )?\\d{1,2} ${MONTH} \\d{4} \\d\\d:\\d\\d(?::\\d\\d)? [+-]\\d{4}(?: \\([^()\\\\]*\\))?$`, 'i');
+
+// The formats Date.parse is trusted with: ISO 8601, and a date that spells out the month and has
+// a year with four digits. It reads almost any other text with a number in it as some date too
+const PARSEABLE_DATE = new RegExp(`^\\d{4}-\\d\\d-\\d\\d(?:[T ]|$)|^(?=.*\\b${MONTH})(?=.*\\b\\d{4}\\b)`, 'i');
+
 // Headers that hold free text, so all of the value can be turned into encoded words. Any other
 // custom header may have a syntax of its own that an encoded word would break
 const TEXT_HEADER = /^(Subject|Comments|Content-Description|X-.*)$/i;
@@ -271,6 +280,31 @@ function stripWhitespaceInAngleBrackets(value: string): string {
         pos = close + 1;
     }
     return result + value.slice(pos);
+}
+
+/**
+ * Formats a Date for the Date header
+ */
+function formatDate(date: Date): string {
+    return date.toUTCString().replace(/GMT/, '+0000');
+}
+
+/**
+ * Converts a date string in another format, an ISO date from a JSON document for example, to
+ * the format of the Date header
+ *
+ * @returns The date, or an empty string when the value has to be used as it is
+ */
+function formatDateString(value: string): string {
+    value = value.trim();
+    // no date is this long, and the patterns are not meant for arbitrary input
+    if (value.length > 100 || MESSAGE_DATE.test(value) || !PARSEABLE_DATE.test(value)) {
+        return '';
+    }
+    const date = new Date(value);
+    const year = date.getUTCFullYear();
+    // false for an invalid date as well
+    return year >= 1900 && year <= 9999 ? formatDate(date) : '';
 }
 
 /**
@@ -869,7 +903,7 @@ class MimeNode {
         // Ensure mandatory header fields
         if (this.rootNode === this) {
             if (!this.getHeader('Date')) {
-                this.setHeader('Date', (this.date as Date).toUTCString().replace(/GMT/, '+0000'));
+                this.setHeader('Date', formatDate(this.date as Date));
             }
 
             // ensure that Message-Id is present
@@ -1899,11 +1933,11 @@ class MimeNode {
 
             case 'Date':
                 if (Object.prototype.toString.call(value) === '[object Date]') {
-                    return (value as Date).toUTCString().replace(/GMT/, '+0000');
+                    return formatDate(value as Date);
                 }
 
                 value = (value || '').toString().replace(/\r?\n|\r/g, ' ');
-                return this._encodeHeaderText(value);
+                return formatDateString(value) || this._encodeHeaderText(value);
 
             case 'Content-Type':
             case 'Content-Disposition':
