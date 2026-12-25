@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
@@ -424,7 +424,7 @@ describe('DKIM signatures verified by mailauth', { timeout: 100 * 1000, skip: ma
         privateKey: keyPair.privateKey.export({ type: 'pkcs1', format: 'pem' }) as string
     });
 
-    const signMessage = (input: Buffer | string, headerFieldNames?: string): Promise<Buffer> =>
+    const signMessage = (input: Buffer | string | Readable, headerFieldNames?: string): Promise<Buffer> =>
         new Promise((resolve, reject) => {
             const chunks: Buffer[] = [];
             const output = dkim.sign(input, { headerFieldNames });
@@ -494,5 +494,19 @@ describe('DKIM signatures verified by mailauth', { timeout: 100 * 1000, skip: ma
 
         // names listed once are not over-signed
         assert.strictEqual(await verifyWith(await signMessage(message, 'From:Subject:Cc'), 'Subject: other\r\n'), 'pass');
+    });
+
+    it('should sign a bare CR as the CRLF it is sent as', async () => {
+        const sign = async (chunks: string[]) => (await signMessage(Readable.from(chunks.map(chunk => Buffer.from(chunk))))).toString();
+
+        const expected = await sign(['Subject: x\r\n\r\na\r\nb\r\n\r\n.c\r\n']);
+        assert.match(expected, /\r\n\r\na\r\nb\r\n\r\n\.c\r\n$/);
+        assert.strictEqual(await sign(['Subject: x\r\n\r\na\rb\r\r\n.c\r']), expected);
+        // the CR and what follows it in different chunks
+        assert.strictEqual(await sign(['Subject: x\r\n\r\na\r', 'b\r', '\r\n.c', '\r']), expected);
+        // a bare LF is not changed, it is hashed as CRLF already
+        const bareLf = await sign(['Subject: x\n\na\nb\n\n.c\n']);
+        assert.ok(bareLf.endsWith('Subject: x\n\na\nb\n\n.c\n'));
+        assert.strictEqual(bareLf.match(/bh=[^;]+/)![0], expected.match(/bh=[^;]+/)![0]);
     });
 });

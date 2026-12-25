@@ -3,6 +3,7 @@
 
 import MessageParser, { type MessageParserHeaderLine } from './message-parser.js';
 import RelaxedBody from './relaxed-body.js';
+import LineBreaks from '../shared/line-breaks.js';
 import sign, { type DKIMKey, type DKIMPrivateKey, type DKIMSignOptions } from './sign.js';
 import { PassThrough, type Readable } from 'node:stream';
 import fs from 'node:fs';
@@ -263,7 +264,11 @@ class DKIMSigner {
         });
 
         this.parser.pipe(this.relaxedBody);
-        setImmediate(() => this.input.pipe(this.parser as MessageParser));
+        // SMTP sends a bare CR as CRLF, so it has to be one before the message is hashed and
+        // signed. Otherwise the signature covers other bytes than the ones that are sent
+        const lineBreaks = new LineBreaks();
+        lineBreaks.pipe(this.parser);
+        setImmediate(() => this.input.pipe(lineBreaks));
     }
 }
 
