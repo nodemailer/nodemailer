@@ -1980,7 +1980,9 @@ class MimeNode {
                 }
             } else if (address.group) {
                 const groupListAddresses = (address.group.length ? this._convertAddresses(address.group, uniqueList, seenAddresses) : '').trim();
-                values.push(`${this._encodeAddressName(address.name as string)}:${groupListAddresses};`);
+                const name = this._encodeAddressName(address.name as string);
+                // an encoded word has to be separated from the colon (RFC 2047 section 5)
+                values.push(`${name}${name.endsWith('?=') ? ' ' : ''}:${groupListAddresses};`);
             }
         });
 

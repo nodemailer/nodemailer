@@ -3611,4 +3611,14 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             assert.deepStrictEqual(await build('8bit', 'message/rfc822', { 'Content-Transfer-Encoding': 'binary' }), ['binary', '8bit']);
         });
     });
+
+    it('should separate an encoded group name from the colon', () => {
+        assert.strictEqual(MimeNode.encodeHeaderValue('To', 'Jõgeva: a@example.com;'), '=?UTF-8?Q?J=C3=B5geva?= :a@example.com;');
+        assert.strictEqual(MimeNode.encodeHeaderValue('To', 'Team: a@example.com;'), 'Team:a@example.com;');
+        assert.strictEqual(MimeNode.encodeHeaderValue('To', '"Te,am": a@example.com;'), '"Te,am":a@example.com;');
+        // the result reads as the same group
+        assert.deepStrictEqual(addressparser('=?UTF-8?Q?J=C3=B5geva?= :a@example.com;'), [
+            { name: '=?UTF-8?Q?J=C3=B5geva?=', group: [{ address: 'a@example.com', name: '' }] }
+        ]);
+    });
 });
