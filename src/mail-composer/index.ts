@@ -782,6 +782,9 @@ class MailComposer {
             element.content = Buffer.from(element.content, encoding as BufferEncoding);
         }
 
+        // an attachment always has a disposition, the text and its alternatives never do
+        node._isMessageText = !element.contentDisposition;
+
         // prefer pregenerated raw content
         if (element.raw) {
             node.setRaw(element.raw);

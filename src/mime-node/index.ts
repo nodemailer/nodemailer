@@ -19,6 +19,7 @@ import LastNewline from './last-newline.js';
 
 import LeWindows from './le-windows.js';
 import LeUnix from './le-unix.js';
+import LineBreaks from '../shared/line-breaks.js';
 
 /**
  * Options for a MimeNode
@@ -388,6 +389,8 @@ class MimeNode {
     _isPlainText: boolean;
     /** @internal */
     _hasLongLines: boolean;
+    /** The content is text of the message itself, not a file that has to arrive byte for byte @internal */
+    _isMessageText: boolean;
     /** @internal */
     _envelope: MimeNodeEnvelope | false;
     /** What an explicitly set envelope left out @internal */
@@ -504,6 +507,8 @@ class MimeNode {
          * @type {Boolean}
          */
         this._hasLongLines = false;
+
+        this._isMessageText = false;
 
         /**
          * If set, use instead this value for envelopes instead of generating one
@@ -1242,14 +1247,18 @@ class MimeNode {
                             : // outside of text a lone CR or LF is data, encoding it keeps it from being
                               // turned into a line break by a newline transform or the receiving side
                               new qp.Encoder(Object.assign({}, options, { binary: !/^text\//i.test(this.contentType || '') }));
-                    readInto(localStream, contentStream);
+                    // Encoded text has to use CRLF line breaks (RFC 2046 section 4.1.1). The
+                    // quoted-printable encoder writes a line break as one in any case, base64
+                    // hides the bytes from every newline transform that follows
+                    const lineBreaks = transferEncoding === 'base64' && this._hasTextLineBreaks() ? [new LineBreaks({ lf: true })] : [];
+                    readInto(localStream, ...lineBreaks, contentStream);
                     contentStream.pipe(outputStream, {
                         end: false
                     });
                     // pipeline reports errors and tears both streams down. It calls back once the
                     // encoder took all of its input, the encoded output may still be waiting to
                     // be read, so the node is only done once the encoder's readable side ended
-                    pipeline(localStream, contentStream, err => err && callback(err));
+                    pipeline([localStream, ...lineBreaks, contentStream], err => err && callback(err));
                     finished(contentStream, { writable: false }, err => (err ? callback(err) : finalize()));
                 } else {
                     // anything that is not QP or Base54 passes as-is
@@ -1529,6 +1538,17 @@ class MimeNode {
             node = node.parentNode;
         }
         return false;
+    }
+
+    /**
+     * Tells whether the line breaks of the content can be converted: only in message text, and
+     * only when a line break is a single byte in its charset, unlike in UTF-16
+     *
+     * @internal
+     */
+    _hasTextLineBreaks(): boolean {
+        const contentType = (this.getHeader('Content-Type') || '').toString();
+        return this._isMessageText && /^\s*text\//i.test(contentType) && !/charset\s*=\s*["']?(?:utf-?(?:16|32)|ucs-?[24]|iso-10646)/i.test(contentType);
     }
 
     /**

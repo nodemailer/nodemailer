@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import stream from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import MailComposer from '../../src/mail-composer/index.js';
+import MailComposer, { type MailComposerOptions } from '../../src/mail-composer/index.js';
 import type MimeNode from '../../src/mime-node/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1983,6 +1983,64 @@ describe('MailComposer ReDoS Protection Tests', () => {
         it('should throw EOTP from compile() for an invalid otp value', () => {
             assert.throws(() => new MailComposer({ text: 'x', otp: { code: '123456', origin: 'http://example.com' } }).compile(), { code: 'EOTP' });
             assert.throws(() => new MailComposer({ text: 'x', otp: { code: '', origin: 'https://example.com' } }).compile(), { code: 'EOTP' });
+        });
+    });
+
+    describe('line breaks of base64 encoded text', () => {
+        const decode = async (data: MailComposerOptions) => {
+            const message = (await new MailComposer(data).compile().build()).toString();
+            return [...message.matchAll(/^Content-Type: ([^;\r]+)[^]*?\r\n\r\n([^]*?)(?=\r\n--|$)/gm)]
+                .filter(match => !match[1].startsWith('multipart/') && /^Content-Transfer-Encoding: base64/m.test(match[0]))
+                .map(match => [match[1], Buffer.from(match[2], 'base64').toString()]);
+        };
+        const input = 'õ\nb\r\nc\rd\n';
+        const expected = 'õ\r\nb\r\nc\r\nd\r\n';
+
+        it('should use CRLF in the text and its alternatives', async () => {
+            assert.deepStrictEqual(
+                await decode({
+                    encoding: 'base64',
+                    text: input,
+                    html: Buffer.from(input),
+                    watchHtml: stream.Readable.from([Buffer.from('õ'), Buffer.from('\nb\r'), Buffer.from('\nc\r'), Buffer.from('d\n')]),
+                    alternatives: [{ contentType: 'text/x-markdown', content: input }]
+                }),
+                [
+                    ['text/plain', expected],
+                    ['text/watch-html', expected],
+                    ['text/html', expected],
+                    ['text/x-markdown', expected]
+                ]
+            );
+        });
+
+        it('should keep the bytes of an attachment', async () => {
+            assert.deepStrictEqual(
+                await decode({
+                    text: 'x',
+                    icalEvent: { content: input, contentTransferEncoding: 'base64' },
+                    attachments: [
+                        { filename: 'a.txt', content: input },
+                        { filename: 'b.csv', content: input, contentDisposition: 'inline' }
+                    ]
+                }),
+                [
+                    ['text/calendar', expected],
+                    ['text/plain', input],
+                    ['text/csv', input],
+                    ['application/ics', input]
+                ]
+            );
+        });
+
+        it('should not touch text where a line break is not a single byte', async () => {
+            const content = Buffer.from('a\nb\u0a0a', 'utf16le');
+            const message = await new MailComposer({
+                alternatives: [{ contentType: 'text/plain; charset=utf-16le', content, contentTransferEncoding: 'base64' }]
+            })
+                .compile()
+                .build();
+            assert.ok(message.toString().includes(content.toString('base64')));
         });
     });
 });
