@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## [11.2.0](https://github.com/nodemailer/nodemailer/compare/v11.1.0...v11.2.0) (2026-12-25)
+
+
+### Features
+
+* **dkim:** over-sign header field names repeated in headerFieldNames ([b118f6d](https://github.com/nodemailer/nodemailer/commit/b118f6d65a8c6419a37444bcbeea9283e69647b5)), closes [#1968](https://github.com/nodemailer/nodemailer/issues/1968)
+
+
+### Bug Fixes
+
+* **mail-composer:** keep the calendar alternative inline when icalEvent has headers ([defe98d](https://github.com/nodemailer/nodemailer/commit/defe98d7029f20f6e09403c5e6cdf2ffa298dbd4))
+* **mailer:** merge default headers given as a list of {key, value} pairs ([98a5b98](https://github.com/nodemailer/nodemailer/commit/98a5b98d2a486ad4f9da934d73e872104de2398a)), closes [#1970](https://github.com/nodemailer/nodemailer/issues/1970)
+* **smtp-connection:** read a padded CRAM-MD5 challenge in linear time ([b07192e](https://github.com/nodemailer/nodemailer/commit/b07192e91ee4b6fcdcaba0bae875c4d2296ba4a1))
+* **well-known:** use the documented servers of GMX Germany and Runbox ([88adffc](https://github.com/nodemailer/nodemailer/commit/88adffc70f2f256e75e818af58208d41255c6a75))
+
 ## [11.1.0](https://github.com/nodemailer/nodemailer/compare/v11.0.2...v11.1.0) (2026-12-22)
 
 
