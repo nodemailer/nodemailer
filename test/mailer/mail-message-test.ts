@@ -97,6 +97,54 @@ describe('MailMessage Tests', () => {
             assert.deepStrictEqual(message.data.headers, { 'x-a': 'own', 'x-b': '2' });
         });
 
+        it('should apply default headers given as a list', () => {
+            const headers = [
+                { key: 'x-a', value: '1' },
+                { key: 'x-b', value: '2' },
+                { key: 'x-a', value: '3' },
+                { key: 'x-a', value: '4' }
+            ];
+            const mailer: any = { options: {}, _defaults: { headers } };
+
+            assert.deepStrictEqual(new MailMessage(mailer, {}).data.headers, { 'x-a': ['1', '3', '4'], 'x-b': '2' });
+            assert.deepStrictEqual(new MailMessage(mailer, { headers: { 'x-a': 'own' } }).data.headers, { 'x-a': 'own', 'x-b': '2' });
+            // the defaults are shared by every message
+            assert.strictEqual(headers.length, 4);
+        });
+
+        it('should apply default headers to a message with a header list', () => {
+            const mailer: any = { options: {}, _defaults: { headers: { 'x-a': '1', 'x-b': '2' } } };
+            const headers = [
+                { key: 'x-a', value: 'own' },
+                { key: 'x-c', value: '3' }
+            ];
+            const message = new MailMessage(mailer, { headers });
+
+            assert.deepStrictEqual(message.data.headers, { 'x-a': 'own', 'x-c': '3', 'x-b': '2' });
+            assert.strictEqual(headers.length, 2);
+        });
+
+        it('should apply a default header given as a single pair', () => {
+            const mailer: any = { options: {}, _defaults: { headers: { key: 'x-a', value: '1' } } };
+
+            assert.deepStrictEqual(new MailMessage(mailer, { headers: { 'x-b': '2' } }).data.headers, { 'x-b': '2', 'x-a': '1' });
+        });
+
+        it('should skip a __proto__ key of a header list', () => {
+            const mailer: any = { options: {}, _defaults: { headers: { 'x-a': '1' } } };
+            const message = new MailMessage(mailer, { headers: [{ key: '__proto__', value: { value: 'injected' } }] });
+
+            assert.deepStrictEqual(message.data.headers, { 'x-a': '1' });
+            assert.strictEqual(Object.getPrototypeOf(message.data.headers), Object.prototype);
+        });
+
+        it('should keep a header list as it is without default headers', () => {
+            const mailer: any = { options: {}, _defaults: {} };
+            const headers = [{ key: 'x-a', value: '1' }];
+
+            assert.strictEqual(new MailMessage(mailer, { headers }).data.headers, headers);
+        });
+
         it('should not let message data reopen an access flag set in the defaults', () => {
             // `defaults` is the only channel a transporter plugin has for the sandbox, and the
             // defaults copy leaves a key alone when the message already set one
@@ -534,6 +582,30 @@ describe('MailMessage content handling', () => {
             });
         });
 
+        it('should flatten a header list', (t, done) => {
+            const message = compiled({
+                from: 'a@example.com',
+                to: 'b@example.com',
+                headers: [
+                    { key: 'x-plain', value: 'value' },
+                    { key: 'x-list', value: 'first' },
+                    { key: 'x-list', value: 'second' },
+                    { key: 'references', value: '<a@example.com> b@example.com' },
+                    { key: '__proto__', value: 'skipped' }
+                ]
+            });
+
+            message.normalize((err, data) => {
+                assert.ok(!err);
+                assert.deepStrictEqual(data.normalizedHeaders, {
+                    'x-plain': 'value',
+                    'x-list': 'first',
+                    references: '<a@example.com> <b@example.com>'
+                });
+                done();
+            });
+        });
+
         it('should skip a __proto__ header key', (t, done) => {
             const message = compiled({
                 from: 'a@example.com',
@@ -590,6 +662,22 @@ describe('MailMessage content handling', () => {
 
     describe('generated headers', () => {
         const base: SendMailOptions = { from: 'a@example.com', to: 'b@example.com', subject: 'headers', text: 'hi' };
+
+        it('should name the headers of a default header list', async () => {
+            const transport = nodemailer.createTransport(
+                { streamTransport: true, buffer: true },
+                {
+                    headers: [
+                        { key: 'x-a', value: '1' },
+                        { key: 'x-b', value: '2' },
+                        { key: 'x-b', value: '3' }
+                    ]
+                }
+            );
+            const info = await transport.sendMail(base);
+
+            assert.match(info.message.toString(), /^X-A: 1\r?\nX-B: 2\r?\nX-B: 3\r?\nFrom: /);
+        });
 
         it('should add the priority headers of a high priority message', async () => {
             const lines = headerLines(await render({ ...base, priority: 'high' }));
