@@ -178,8 +178,15 @@
 
     "GMX": {
         "description": "GMX Mail",
-        "domains": ["gmx.com", "gmx.net", "gmx.de"],
+        "domains": ["gmx.com"],
         "host": "mail.gmx.com",
+        "port": 587
+    },
+
+    "GMX.net": {
+        "description": "GMX Mail (Germany)",
+        "domains": ["gmx.net", "gmx.de"],
+        "host": "mail.gmx.net",
         "port": 587
     },
 
@@ -422,7 +429,7 @@
     "Runbox": {
         "description": "Runbox (Norwegian email provider)",
         "domains": ["runbox.com"],
-        "host": "smtp.runbox.com",
+        "host": "mail.runbox.com",
         "port": 465,
         "secure": true
     },

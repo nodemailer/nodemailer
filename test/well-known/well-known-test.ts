@@ -57,6 +57,23 @@ describe('Well-Known Services Tests', () => {
             });
         });
 
+        it('Should use the documented server of each GMX service', () => {
+            assert.strictEqual((wellKnown('user@gmx.com') as any).host, 'mail.gmx.com');
+            assert.strictEqual((wellKnown('GMX') as any).host, 'mail.gmx.com');
+            for (const domain of ['gmx.net', 'gmx.de']) {
+                assert.deepStrictEqual(wellKnown('user@' + domain), { description: 'GMX Mail (Germany)', host: 'mail.gmx.net', port: 587 });
+            }
+        });
+
+        it('Should use the documented server of Runbox', () => {
+            assert.deepStrictEqual(wellKnown('user@runbox.com'), {
+                description: 'Runbox (Norwegian email provider)',
+                host: 'mail.runbox.com',
+                port: 465,
+                secure: true
+            });
+        });
+
         it('Should find no match', () => {
             assert.strictEqual(wellKnown('zzzzzz'), false);
         });
