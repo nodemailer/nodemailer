@@ -236,8 +236,16 @@ describe('Transport configuration', () => {
         });
 
         it('should work with a transport that has a string for its options', { skip: process.platform === 'win32' }, async () => {
-            const info = await nodemailer.createTransport(new SendmailTransport('/usr/bin/true')).sendMail(MESSAGE);
-            assert.ok(info.messageId);
+            const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodemailer-sendmail-'));
+            const program = path.join(dir, 'sendmail');
+            // it has to read the message, or the transport fails with EPIPE on Linux
+            fs.writeFileSync(program, '#!/bin/sh\ncat > /dev/null\n', { mode: 0o755 });
+            try {
+                const info = await nodemailer.createTransport(new SendmailTransport(program)).sendMail(MESSAGE);
+                assert.ok(info.messageId);
+            } finally {
+                fs.rmSync(dir, { recursive: true, force: true });
+            }
         });
 
         it('should apply maxRecipients', async () => {
