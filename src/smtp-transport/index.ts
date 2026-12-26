@@ -134,21 +134,12 @@ class SMTPTransport extends EventEmitter {
     constructor(options?: SMTPTransportOptions | string) {
         super();
 
-        options = options || {};
+        this.options = shared.resolveSMTPOptions(options || {});
 
-        if (typeof options === 'string') {
-            options = {
-                url: options
-            };
-        }
-
-        const getSocket = shared.readOption(options, 'getSocket');
+        const { getSocket } = this.options;
         if (typeof getSocket === 'function') {
             this.getSocket = getSocket;
         }
-
-        const url = shared.readOption(options, 'url');
-        this.options = shared.mergeTransportOptions(options, url ? shared.parseConnectionUrl(url) : undefined);
 
         this.logger = shared.getLogger(this.options, {
             component: this.options.component || 'smtp-transport'

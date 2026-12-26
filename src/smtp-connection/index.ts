@@ -668,7 +668,7 @@ class SMTPConnection extends EventEmitter {
         this.id = crypto.randomBytes(8).toString('base64').replace(/\W/g, '');
         this.stage = 'init';
 
-        this.options = options || {};
+        this.options = shared.hidePolluted(shared.normalizeTransportOptions(options || {}));
 
         if (this.options.requireTLS && (this.options.ignoreTLS || this.options.opportunisticTLS)) {
             // requireTLS wins, a contradictory configuration must not quietly fall back to plaintext.

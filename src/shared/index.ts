@@ -7,7 +7,7 @@ import nmfetch from '../fetch/index.js';
 import * as errors from '../errors.js';
 import type { NodemailerError } from '../errors.js';
 import { isProtoKey, copyOwnKeys } from './objects.js';
-import { isUrlOption, keepProtections, readOption } from './config.js';
+import { hidePolluted, keepProtections, normalizeOptions, readOption, readUrlOption } from './config.js';
 import wellKnown from '../well-known/index.js';
 import dns from 'node:dns';
 import net from 'node:net';
@@ -19,7 +19,7 @@ import type { OutgoingHttpHeaders } from 'node:http';
 
 // re-exported for the callers that already depend on this module, see ./objects
 export { isProtoKey, copyOwnKeys };
-export { isSet, readOption } from './config.js';
+export { hidePolluted, isSet, readOption } from './config.js';
 
 /**
  * Options for resolveHostname. The object is also handed to dns.Resolver, so its
@@ -517,21 +517,36 @@ export const resolveHostname = (options: ResolveHostnameOptions | undefined, cal
         }
     }
 };
+interface ConnectionUrl {
+    options: ConnectionUrlOptions;
+    /** The url asks for a connection without TLS on port 465 */
+    plain: boolean;
+    protocol: string | null | undefined;
+}
+
+const TLS_PORT = 465;
+
 /**
- * Parses connection url to a structured configuration object. Only the query parameters that
- * isUrlOption() accepts are used
+ * Reads a connection url. The url itself is never a part of a warning, it has a password in it
  *
  * @param str Connection url
- * @return Configuration object
+ * @param warnings List to add warnings to
+ * @return Options and what is needed to merge them
  */
-export const parseConnectionUrl = (str?: string | null): ConnectionUrlOptions => {
-    str = str || '';
+const readConnectionUrl = (str: string, warnings: string[]): ConnectionUrl => {
     const options: ConnectionUrlOptions = {};
     const url = urllib.parse(str, true);
+    const query = (url.query || {}) as { [key: string]: string | string[] };
+
+    if (!isNaN(url.port as any) && Number(url.port)) {
+        options.port = Number(url.port);
+    }
+
+    const plain = url.protocol === 'smtp:' && Object.hasOwn(query, 'secure') && readUrlOption('secure', query.secure, []) === false;
 
     switch (url.protocol) {
         case 'smtp:':
-            options.secure = false;
+            options.secure = options.port === TLS_PORT && !plain;
             break;
         case 'smtps:':
             options.secure = true;
@@ -539,10 +554,10 @@ export const parseConnectionUrl = (str?: string | null): ConnectionUrlOptions =>
         case 'direct:':
             options.direct = true;
             break;
-    }
-
-    if (!isNaN(url.port as any) && Number(url.port)) {
-        options.port = Number(url.port);
+        default:
+            if (str) {
+                warnings.push('A connection URL has to start with smtp:// or smtps://');
+            }
     }
 
     if (url.hostname) {
@@ -556,31 +571,18 @@ export const parseConnectionUrl = (str?: string | null): ConnectionUrlOptions =>
         };
     }
 
-    Object.keys(url.query || {}).forEach(key => {
-        let obj: { [key: string]: unknown } = options;
-        let lKey = key;
-        let value: string | string[] | number | boolean = (url.query as { [key: string]: string | string[] })[key];
-
-        if (!isUrlOption(key, value)) {
+    const ignored: string[] = [];
+    Object.keys(query).forEach(key => {
+        const value = readUrlOption(key, query[key], ignored);
+        if (value === undefined) {
             return;
         }
 
-        if (!isNaN(value as any)) {
-            value = Number(value);
-        }
-
-        switch (value) {
-            case 'true':
-                value = true;
-                break;
-            case 'false':
-                value = false;
-                break;
-        }
-
+        let obj: { [key: string]: unknown } = options;
+        let lKey = key;
         // tls is nested object
-        if (key.indexOf('tls.') === 0) {
-            lKey = key.substr(4);
+        if (key.startsWith('tls.')) {
+            lKey = key.slice(4);
             // an inherited tls object is shared by everything in the process, never write to it
             if (!Object.hasOwn(options, 'tls') || !options.tls) {
                 options.tls = {};
@@ -590,13 +592,39 @@ export const parseConnectionUrl = (str?: string | null): ConnectionUrlOptions =>
 
         // Only an own key counts as already set. `in` also matches the keys of a polluted
         // Object.prototype, which dropped options like disableFileAccess or requireTLS
-        if (!isProtoKey(lKey) && !Object.hasOwn(obj, lKey)) {
+        if (!Object.hasOwn(obj, lKey)) {
             obj[lKey] = value;
+        } else if (obj[lKey] !== value) {
+            ignored.push(`Option "${key}" is ignored, the connection URL sets it before the query` + (key === 'secure' ? ', use smtps:// for TLS' : ''));
         }
     });
 
-    return options;
+    // An '@' where no setting has one, or next to parameters that make no sense: the host ended
+    // early, at a character of the password. The names of the parameters are pieces of it then
+    const hash = str.indexOf('#');
+    if (
+        (url.pathname || '').includes('@') ||
+        (hash >= 0 && str.includes('@', hash)) ||
+        (ignored.length && Object.keys(query).some(key => (key + query[key]).includes('@')))
+    ) {
+        warnings.push(
+            'The connection URL has an "@" after the host, and a part of it is ignored. Escape "/", "?" and "#" in the user name and password, with encodeURIComponent() for example'
+        );
+    } else {
+        warnings.push(...ignored);
+    }
+
+    return { options, plain, protocol: url.protocol };
 };
+
+/**
+ * Parses connection url to a structured configuration object. Only the query parameters that
+ * have `url` set in ./config.ts are used
+ *
+ * @param str Connection url
+ * @return Configuration object
+ */
+export const parseConnectionUrl = (str?: string | null): ConnectionUrlOptions => readConnectionUrl(str || '', []).options;
 
 /** @internal */
 export const _logFunc = (
@@ -979,27 +1007,106 @@ export const assign = function (...args: ({ [key: string]: any } | false | null 
     return target;
 };
 
+const reported = new Set<string>();
+
+/**
+ * Tells about configuration that can not be used as it is. Goes to the logger of the options,
+ * or to the console of the process, once for each message, if there is none
+ */
+const reportWarnings = (warnings: string[], options: { [key: string]: any }): void => {
+    if (!warnings.length) {
+        return;
+    }
+    const external = readOption(options, 'logger');
+    const logger = getLogger({ logger: external }, { component: readOption(options, 'component') || 'config' });
+    warnings.forEach(message => {
+        if (external) {
+            logger.warn({ tnx: 'config' }, '%s', message);
+        } else if (!reported.has(message) && reported.size < 100) {
+            reported.add(message);
+            // not every runtime has it
+            if (typeof process !== 'undefined' && typeof process.emitWarning === 'function') {
+                process.emitWarning(message, 'NodemailerWarning');
+            }
+        }
+    });
+};
+
+/**
+ * Prepares an options object that has no connection url, see normalizeOptions in ./config.ts
+ *
+ * @param options Options object, not modified
+ * @return The same object if there was nothing to change, otherwise a copy
+ */
+export const normalizeTransportOptions = <T extends object>(options: T): T => {
+    const warnings: string[] = [];
+    const normalized = normalizeOptions(options, warnings);
+    reportWarnings(warnings, normalized);
+    return normalized;
+};
+
 /**
  * Builds the options of a transport from the places they can come from: the options object,
  * the connection url, which wins over it but can not switch off its protections, and the
  * settings of a well-known service. A service named in the options object wins over
  * everything, one named in the url has the same limits as the url
  *
- * @param options Options object given to the transport
- * @param [urlOptions] Options parsed from the connection url
+ * @param input Options object or connection url
+ * @param [preferUrlService] The service of the url wins over the one of the options object
  * @return A new options object
  */
-export const mergeTransportOptions = (options: object, urlOptions?: ConnectionUrlOptions | null): { [key: string]: any } => {
-    const merged = assign(false, options, urlOptions);
-    const ownService = readOption(options as { service?: unknown }, 'service');
-    const service = ownService || (urlOptions && urlOptions.service);
+export const resolveTransportOptions = (input: object | string, preferUrlService?: boolean): { [key: string]: any } => {
+    const warnings: string[] = [];
+    const options: { [key: string]: any } = typeof input === 'string' || input instanceof URL ? { url: input } : normalizeOptions(input, warnings);
+    const written = readOption(options, 'url');
+    const url = written ? readConnectionUrl(String(written).trim(), warnings) : undefined;
+
+    const merged = assign(false, options, url && url.options);
+    const ownService = !(preferUrlService && url && url.options.service) && readOption(options, 'service');
+    const service = ownService || (url && url.options.service);
     const serviceOptions = service ? wellKnown(String(service)) : false;
 
-    if (!urlOptions) {
-        return assign(merged, serviceOptions);
+    if (url) {
+        const { auth } = url.options;
+        const ownAuth = readOption(options, 'auth');
+        if (auth && ownAuth && typeof ownAuth === 'object') {
+            // 'smtp://user@host' leaves the password to the options object
+            (['user', 'pass'] as const).forEach(key => {
+                if (!auth[key] && ownAuth[key]) {
+                    merged.auth[key] = ownAuth[key];
+                }
+            });
+        }
+        if (ownService) {
+            keepProtections(merged, options);
+        }
     }
-    return ownService ? assign(keepProtections(merged, options), serviceOptions) : keepProtections(assign(merged, serviceOptions), options);
+    assign(merged, serviceOptions);
+    if (url && url.protocol === 'smtp:' && !(serviceOptions && 'secure' in serviceOptions)) {
+        // decided last, a service may have replaced the port
+        merged.secure = readOption(options, 'secure') ?? (Number(merged.port) === TLS_PORT && !url.plain);
+    }
+    if (url && !ownService) {
+        keepProtections(merged, options);
+    }
+
+    if ((url || service) && !serviceOptions && !['host', 'socket', 'connection', 'getSocket'].some(key => readOption(merged, key))) {
+        warnings.push(
+            (service ? `Unknown service ${JSON.stringify(String(service).slice(0, 100))} and no host` : 'No host in the connection URL') +
+                ', connecting to localhost'
+        );
+    }
+    reportWarnings(warnings, merged);
+    return merged;
 };
+
+/**
+ * The options of an SMTP transport, see resolveTransportOptions
+ *
+ * @param options Options object or connection url
+ * @return A new options object that does not show what a polluted Object.prototype sets
+ */
+export const resolveSMTPOptions = (options: object | string): { [key: string]: any } => hidePolluted(resolveTransportOptions(options));
 
 export const encodeXText = (str: string): string => {
     // ! 0x21

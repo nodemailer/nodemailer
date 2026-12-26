@@ -104,34 +104,27 @@ export function createTransport(transporter?: TransportConfig | Transport<any, a
 export function createTransport(transporter?: TransportConfig | Transport<any, any> | string, defaults?: MailDefaults): Mail<any, any> {
     let options: (TransportConfig & TransportOptions) | undefined;
 
+    if (typeof transporter === 'string' && !/^\s*(smtps?|direct):/i.test(transporter)) {
+        const error: NodemailerError = new Error('A connection URL has to start with smtp:// or smtps://');
+        error.code = errors.ECONFIG;
+        throw error;
+    }
+
     if (
         // provided transporter is a configuration object, not transporter plugin
         (typeof transporter === 'object' && typeof (transporter as Transport<any>).send !== 'function') ||
-        // provided transporter looks like a connection url
-        (typeof transporter === 'string' && /^(smtps?|direct):/i.test(transporter))
+        // provided transporter is a connection url
+        typeof transporter === 'string'
     ) {
-        const urlConfig = typeof transporter === 'string' ? transporter : shared.readOption(transporter as SMTPTransportOptions, 'url');
-        if (urlConfig) {
-            // parse a configuration URL into configuration options. The other keys of a
-            // configuration object apply where the url does not set them, merged the same
-            // way the SMTP transports merge their own url option
-            const parsed = shared.parseConnectionUrl(urlConfig);
-            if (typeof transporter === 'object') {
-                // The service of the url wins over the one of the options object. Its settings
-                // are applied here, the transport would take the name for one the application
-                // chose and let it switch off the protections of the options object
-                const { service } = parsed;
-                const base = shared.copyOwnKeys({}, transporter, key => key === 'url' || (key === 'service' && !!service));
-                const merged = shared.mergeTransportOptions(base, parsed);
-                if (service) {
-                    delete merged.service;
-                }
-                options = merged as TransportConfig & TransportOptions;
-            } else {
-                options = parsed as TransportConfig & TransportOptions;
-            }
+        if (typeof transporter === 'string' || transporter instanceof URL || shared.readOption(transporter as SMTPTransportOptions, 'url')) {
+            // Everything the url and the service stand for is a part of the options now. The
+            // transport must not apply them again, it would take a service named in the url for
+            // one the application chose and let it switch off the protections of the options
+            options = shared.resolveTransportOptions(transporter, true) as TransportConfig & TransportOptions;
+            delete (options as SMTPTransportOptions).url;
+            delete (options as SMTPTransportOptions).service;
         } else {
-            options = transporter as TransportConfig & TransportOptions;
+            options = shared.normalizeTransportOptions(transporter as TransportConfig & TransportOptions);
         }
 
         if (shared.readOption(options as SMTPPoolOptions, 'pool')) {

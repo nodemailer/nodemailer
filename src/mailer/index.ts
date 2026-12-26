@@ -337,7 +337,8 @@ class Mail<out T = SentMessageInfo, out D extends TransportOptions = TransportOp
 
         this.meta = new Map();
 
-        this.dkim = this.options.dkim ? new DKIM(this.options.dkim) : false;
+        const dkim = shared.readOption(this.options as TransportOptions, 'dkim');
+        this.dkim = dkim ? new DKIM(dkim) : false;
 
         this.transporter = transporter;
         this.transporter.mailer = this;
@@ -418,8 +419,9 @@ class Mail<out T = SentMessageInfo, out D extends TransportOptions = TransportOp
         });
 
         // setup proxy handling
-        if (this.options.proxy && typeof this.options.proxy === 'string') {
-            this.setupProxy(this.options.proxy);
+        const proxy = shared.readOption(this.options as TransportOptions, 'proxy');
+        if (proxy && typeof proxy === 'string') {
+            this.setupProxy(proxy);
         }
     }
 

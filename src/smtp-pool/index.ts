@@ -122,20 +122,12 @@ class SMTPPool extends EventEmitter {
     constructor(options?: SMTPPoolOptions | string) {
         super();
 
-        options = options || {};
-        if (typeof options === 'string') {
-            options = {
-                url: options
-            };
-        }
+        this.options = shared.resolveSMTPOptions(options || {}) as SMTPPoolResolvedOptions;
 
-        const getSocket = shared.readOption(options, 'getSocket');
+        const { getSocket } = this.options;
         if (typeof getSocket === 'function') {
             this.getSocket = getSocket;
         }
-
-        const url = shared.readOption(options, 'url');
-        this.options = shared.mergeTransportOptions(options, url ? shared.parseConnectionUrl(url) : undefined) as SMTPPoolResolvedOptions;
 
         this.options.maxConnections = this.options.maxConnections || 5;
         this.options.maxMessages = this.options.maxMessages || 100;
