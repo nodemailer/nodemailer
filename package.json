@@ -165,7 +165,7 @@
         "libbase64": "1.4.1",
         "libmime": "5.6.5",
         "libqp": "3.0.2",
-        "mailauth": "8.2.3",
+        "mailauth": "8.2.4",
         "prettier": "3.10.3",
         "proxy": "1.0.2",
         "proxy-test-server": "1.0.0",
