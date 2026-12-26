@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## [11.3.1](https://github.com/nodemailer/nodemailer/compare/v11.3.0...v11.3.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* limit what a connection URL can set ([beb7bee](https://github.com/nodemailer/nodemailer/commit/beb7bee8591cd5ad68647502c5c9f8a2c5487574))
+* **shared:** keep connection URL options when Object.prototype is polluted ([3d55585](https://github.com/nodemailer/nodemailer/commit/3d55585edb1f8e63550a1ffcffc1724e2f1fdf05))
+
 ## [11.3.0](https://github.com/nodemailer/nodemailer/compare/v11.2.1...v11.3.0) (2026-12-26)
 
 
