@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## [11.4.0](https://github.com/nodemailer/nodemailer/compare/v11.3.1...v11.4.0) (2026-12-26)
+
+
+### Features
+
+* read transport options, URLs and services by one set of rules ([f6021d4](https://github.com/nodemailer/nodemailer/commit/f6021d4b2872a0f5fa04dd17c76d8a88cf3a70b7))
+
 ## [11.3.1](https://github.com/nodemailer/nodemailer/compare/v11.3.0...v11.3.1) (2026-12-26)
 
 
