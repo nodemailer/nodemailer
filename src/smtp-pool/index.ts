@@ -1,7 +1,6 @@
 import { EventEmitter } from 'node:events';
 import PoolResource from './pool-resource.js';
 import SMTPConnection, { type SMTPConnectionAuth } from '../smtp-connection/index.js';
-import wellKnown, { type WellKnownService } from '../well-known/index.js';
 import * as shared from '../shared/index.js';
 import * as errors from '../errors.js';
 import type { NodemailerError, ResultCallback } from '../errors.js';
@@ -130,24 +129,13 @@ class SMTPPool extends EventEmitter {
             };
         }
 
-        let urlData: shared.ConnectionUrlOptions | undefined;
-        let service = options.service;
-
-        if (typeof options.getSocket === 'function') {
-            this.getSocket = options.getSocket;
+        const getSocket = shared.readOption(options, 'getSocket');
+        if (typeof getSocket === 'function') {
+            this.getSocket = getSocket;
         }
 
-        if (options.url) {
-            urlData = shared.parseConnectionUrl(options.url);
-            service = service || urlData.service;
-        }
-
-        this.options = shared.assign(
-            false, // create new object
-            options, // regular options
-            urlData, // url options
-            (service && wellKnown(service)) as WellKnownService | false | undefined // wellknown options
-        ) as SMTPPoolResolvedOptions;
+        const url = shared.readOption(options, 'url');
+        this.options = shared.mergeTransportOptions(options, url ? shared.parseConnectionUrl(url) : undefined) as SMTPPoolResolvedOptions;
 
         this.options.maxConnections = this.options.maxConnections || 5;
         this.options.maxMessages = this.options.maxMessages || 100;

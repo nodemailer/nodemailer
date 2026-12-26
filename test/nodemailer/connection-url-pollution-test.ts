@@ -90,10 +90,13 @@ describe('Connection url options and a polluted Object.prototype', () => {
 
         afterEach(() => new Promise<void>(resolve => server.close(() => resolve())));
 
-        ['', 'pool=true&', 'streamTransport=true&buffer=true&', 'jsonTransport=true&'].forEach(query => {
-            it('should reject file and url content with ' + (query || 'the SMTP transport'), async () => {
+        [{}, { pool: true as const }, { streamTransport: true as const, buffer: true }, { jsonTransport: true as const }].forEach(options => {
+            it('should reject file and url content with ' + JSON.stringify(options), async () => {
                 pollute({ disableFileAccess: false, disableUrlAccess: false });
-                const transport = nodemailer.createTransport(`smtp://user:pass@${host}/?${query}disableFileAccess=true&disableUrlAccess=true`);
+                const transport = nodemailer.createTransport({
+                    ...options,
+                    url: `smtp://user:pass@${host}/?disableFileAccess=true&disableUrlAccess=true`
+                } as any);
                 const send = (attachment: { path: string }) => transport.sendMail({ from: 'a@example.com', to: 'b@example.com', attachments: [attachment] });
                 await assert.rejects(send({ path: FILE }), /File access rejected/);
                 await assert.rejects(send({ path: 'http://127.0.0.1:1/' }), /Url access rejected/);

@@ -108,13 +108,6 @@ type MailDataBag = { [key: string]: any };
 // toString or constructor.
 const hasOwn = (obj: object, key: string): boolean => Object.prototype.hasOwnProperty.call(obj, key);
 
-// The transporter options may be an instance of a class or inherit from other options, so an
-// inherited key counts. What sits on Object.prototype was not set by anyone who configured the
-// transporter, and a polluted `disableFileAccess: false` there would open the sandbox that the
-// message or the defaults closed (GHSA-cmwp-c7pw-77gh)
-const isSet = (options: { [key: string]: any }, key: string): boolean =>
-    hasOwn(options, key) || (key in options && options[key] !== (Object.prototype as { [key: string]: any })[key]);
-
 // a shallow copy of an attachment or alternative entry, so the message can rewrite its fields.
 // Anything that is not a plain entry, such as a stray Buffer or stream, is passed on as it is
 const copyEntry = (entry: unknown): unknown =>
@@ -193,20 +186,34 @@ export default class MailMessage<T = SentMessageInfo> {
 
         // force specific keys from transporter options
         ['disableFileAccess', 'disableUrlAccess', 'normalizeHeaderKey', 'maxRecipients'].forEach(key => {
-            if (isSet(options, key)) {
+            if (shared.isSet(options, key)) {
                 (this.data as MailDataBag)[key] = (options as { [key: string]: unknown })[key];
             }
         });
 
         // The access flags are a sandbox rather than a message field, so `defaults` counts as
-        // transporter configuration for them. For a transporter plugin it is the only channel
-        // there is, createTransport leaves `options` undefined for one, and the defaults copy
-        // above yields to anything the message already set, which let message data switch the
-        // sandbox back off. Closing is one way here, same as in resolveContent below: either
-        // side may switch a flag on, neither can switch off what the other closed.
+        // transporter configuration for them. For a transporter plugin without options it is the
+        // only channel there is, and the defaults copy above yields to anything the message
+        // already set, which let message data switch the sandbox back off. Closing is one way
+        // here, same as in resolveContent below: either side may switch a flag on, neither can
+        // switch off what the other closed.
         (['disableFileAccess', 'disableUrlAccess'] as const).forEach(key => {
-            if (!isSet(options, key) && hasOwn(defaults, key)) {
+            if (!shared.isSet(options, key) && hasOwn(defaults, key)) {
                 this.data[key] = this.data[key] || defaults[key];
+            }
+        });
+
+        // A transport created by the application, new SMTPTransport({...}), holds its own options,
+        // createTransport has none to pass on for it. Its access flags only close as well
+        const own = (mailer.transporter as { options?: { [key: string]: any } } | undefined)?.options;
+        (['disableFileAccess', 'disableUrlAccess'] as const).forEach(key => {
+            if (shared.isSet(own, key) && own![key]) {
+                this.data[key] = own![key];
+            }
+        });
+        ['normalizeHeaderKey', 'maxRecipients'].forEach(key => {
+            if (!shared.isSet(options, key) && shared.isSet(own, key) && own![key] !== undefined) {
+                (this.data as MailDataBag)[key] = own![key];
             }
         });
     }

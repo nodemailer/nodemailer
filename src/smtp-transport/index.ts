@@ -5,7 +5,6 @@ import SMTPConnection, {
     type SMTPConnectionSendInfo,
     type SMTPEnvelope
 } from '../smtp-connection/index.js';
-import wellKnown, { type WellKnownService } from '../well-known/index.js';
 import * as shared from '../shared/index.js';
 import XOAuth2, { type XOAuth2Options, type XOAuth2Token } from '../xoauth2/index.js';
 import * as errors from '../errors.js';
@@ -143,24 +142,13 @@ class SMTPTransport extends EventEmitter {
             };
         }
 
-        let urlData: shared.ConnectionUrlOptions | undefined;
-        let service = options.service;
-
-        if (typeof options.getSocket === 'function') {
-            this.getSocket = options.getSocket;
+        const getSocket = shared.readOption(options, 'getSocket');
+        if (typeof getSocket === 'function') {
+            this.getSocket = getSocket;
         }
 
-        if (options.url) {
-            urlData = shared.parseConnectionUrl(options.url);
-            service = service || urlData.service;
-        }
-
-        this.options = shared.assign(
-            false, // create new object
-            options, // regular options
-            urlData, // url options
-            (service && wellKnown(service)) as WellKnownService | false | undefined // wellknown options
-        );
+        const url = shared.readOption(options, 'url');
+        this.options = shared.mergeTransportOptions(options, url ? shared.parseConnectionUrl(url) : undefined);
 
         this.logger = shared.getLogger(this.options, {
             component: this.options.component || 'smtp-transport'

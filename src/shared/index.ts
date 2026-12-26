@@ -7,6 +7,8 @@ import nmfetch from '../fetch/index.js';
 import * as errors from '../errors.js';
 import type { NodemailerError } from '../errors.js';
 import { isProtoKey, copyOwnKeys } from './objects.js';
+import { isUrlOption, keepProtections, readOption } from './config.js';
+import wellKnown from '../well-known/index.js';
 import dns from 'node:dns';
 import net from 'node:net';
 import os from 'node:os';
@@ -17,6 +19,7 @@ import type { OutgoingHttpHeaders } from 'node:http';
 
 // re-exported for the callers that already depend on this module, see ./objects
 export { isProtoKey, copyOwnKeys };
+export { isSet, readOption } from './config.js';
 
 /**
  * Options for resolveHostname. The object is also handed to dns.Resolver, so its
@@ -515,7 +518,8 @@ export const resolveHostname = (options: ResolveHostnameOptions | undefined, cal
     }
 };
 /**
- * Parses connection url to a structured configuration object
+ * Parses connection url to a structured configuration object. Only the query parameters that
+ * isUrlOption() accepts are used
  *
  * @param str Connection url
  * @return Configuration object
@@ -557,6 +561,10 @@ export const parseConnectionUrl = (str?: string | null): ConnectionUrlOptions =>
         let lKey = key;
         let value: string | string[] | number | boolean = (url.query as { [key: string]: string | string[] })[key];
 
+        if (!isUrlOption(key, value)) {
+            return;
+        }
+
         if (!isNaN(value as any)) {
             value = Number(value);
         }
@@ -578,9 +586,6 @@ export const parseConnectionUrl = (str?: string | null): ConnectionUrlOptions =>
                 options.tls = {};
             }
             obj = options.tls;
-        } else if (key.indexOf('.') >= 0) {
-            // ignore nested properties besides tls
-            return;
         }
 
         // Only an own key counts as already set. `in` also matches the keys of a polluted
@@ -972,6 +977,28 @@ export const assign = function (...args: ({ [key: string]: any } | false | null 
         });
     });
     return target;
+};
+
+/**
+ * Builds the options of a transport from the places they can come from: the options object,
+ * the connection url, which wins over it but can not switch off its protections, and the
+ * settings of a well-known service. A service named in the options object wins over
+ * everything, one named in the url has the same limits as the url
+ *
+ * @param options Options object given to the transport
+ * @param [urlOptions] Options parsed from the connection url
+ * @return A new options object
+ */
+export const mergeTransportOptions = (options: object, urlOptions?: ConnectionUrlOptions | null): { [key: string]: any } => {
+    const merged = assign(false, options, urlOptions);
+    const ownService = readOption(options as { service?: unknown }, 'service');
+    const service = ownService || (urlOptions && urlOptions.service);
+    const serviceOptions = service ? wellKnown(String(service)) : false;
+
+    if (!urlOptions) {
+        return assign(merged, serviceOptions);
+    }
+    return ownService ? assign(keepProtections(merged, options), serviceOptions) : keepProtections(assign(merged, serviceOptions), options);
 };
 
 export const encodeXText = (str: string): string => {

@@ -110,34 +110,39 @@ export function createTransport(transporter?: TransportConfig | Transport<any, a
         // provided transporter looks like a connection url
         (typeof transporter === 'string' && /^(smtps?|direct):/i.test(transporter))
     ) {
-        const urlConfig = typeof transporter === 'string' ? transporter : (transporter as SMTPTransportOptions).url;
+        const urlConfig = typeof transporter === 'string' ? transporter : shared.readOption(transporter as SMTPTransportOptions, 'url');
         if (urlConfig) {
             // parse a configuration URL into configuration options. The other keys of a
             // configuration object apply where the url does not set them, merged the same
             // way the SMTP transports merge their own url option
             const parsed = shared.parseConnectionUrl(urlConfig);
-            options = (
-                typeof transporter === 'object'
-                    ? shared.assign(
-                          false,
-                          shared.copyOwnKeys({}, transporter, key => key === 'url'),
-                          parsed
-                      )
-                    : parsed
-            ) as TransportConfig & TransportOptions;
+            if (typeof transporter === 'object') {
+                // The service of the url wins over the one of the options object. Its settings
+                // are applied here, the transport would take the name for one the application
+                // chose and let it switch off the protections of the options object
+                const { service } = parsed;
+                const base = shared.copyOwnKeys({}, transporter, key => key === 'url' || (key === 'service' && !!service));
+                const merged = shared.mergeTransportOptions(base, parsed);
+                if (service) {
+                    delete merged.service;
+                }
+                options = merged as TransportConfig & TransportOptions;
+            } else {
+                options = parsed as TransportConfig & TransportOptions;
+            }
         } else {
             options = transporter as TransportConfig & TransportOptions;
         }
 
-        if ((options as SMTPPoolOptions).pool) {
+        if (shared.readOption(options as SMTPPoolOptions, 'pool')) {
             transporter = new SMTPPool(options as SMTPPoolOptions);
-        } else if ((options as SendmailTransportOptions).sendmail) {
+        } else if (shared.readOption(options as SendmailTransportOptions, 'sendmail')) {
             transporter = new SendmailTransport(options as SendmailTransportOptions);
-        } else if ((options as StreamTransportOptions).streamTransport) {
+        } else if (shared.readOption(options as StreamTransportOptions, 'streamTransport')) {
             transporter = new StreamTransport(options as StreamTransportOptions);
-        } else if ((options as JSONTransportOptions).jsonTransport) {
+        } else if (shared.readOption(options as JSONTransportOptions, 'jsonTransport')) {
             transporter = new JSONTransport(options as JSONTransportOptions);
-        } else if ((options as SESTransportOptions).SES) {
+        } else if (shared.readOption(options as SESTransportOptions, 'SES')) {
             const ses = (options as SESTransportOptions).SES as { ses?: unknown; aws?: unknown };
             if (ses.ses && ses.aws) {
                 const error: NodemailerError = new Error(

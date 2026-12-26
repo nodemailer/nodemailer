@@ -81,11 +81,44 @@ const AUTHORITY = /^([a-zA-Z0-9+.-]+:)?[\\/]{2}([^\\/?#]*)/;
 const FORBIDDEN_HOST_CHARS = /[\x00-\x20#/:<>?@[\\\]^|\x7f]/;
 const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
 
+/**
+ * The part of a URL that is safe to show in an error message or a log: the scheme, the host
+ * and the path. The user name and password are secrets, and the query often holds one, the
+ * signature of a storage URL for example
+ *
+ * @param value URL, valid or not
+ * @returns The URL without credentials, query and fragment
+ */
+export const redactUrl = (value: string): string => {
+    try {
+        const url = new URL(value);
+        // An unescaped '/', '?' or '#' in the password of a connection url ends the host early,
+        // and the rest of the password is in what follows
+        if (!/^(?:https?|file):$/.test(url.protocol) && /@|%40/.test(url.host + url.pathname + url.search + url.hash)) {
+            return url.protocol + '//[redacted]';
+        }
+        if (url.host || url.protocol === 'file:') {
+            return url.protocol + '//' + url.host + url.pathname;
+        }
+    } catch (_err) {
+        // not a valid URL
+    }
+    value = (value || '').toString();
+    if (/@|%40/.test(value)) {
+        // there is no telling where the credentials end and whether that is in the query
+        return (/^[a-z][a-z0-9+.-]*:\/\//i.exec(value) || [''])[0] + '[redacted]';
+    }
+    return value.replace(/[?#][\s\S]*$/, '');
+};
+
+// A host the legacy parser can take a port from without a warning
+const HOST_AND_PORT = /^(?:\[[^[\]]*\]|[^[\]:\s]*)(?::[0-9]*)?$/;
+
 // The error the WHATWG parser throws, for a host that only fails the checks in this module
 function invalidUrl(input: string): Error {
     const err = new TypeError('Invalid URL') as Error & { code: string; input: string };
     err.code = 'ERR_INVALID_URL';
-    err.input = input;
+    err.input = redactUrl(input);
     return err;
 }
 
@@ -102,10 +135,15 @@ function invalidUrl(input: string): Error {
 // Otherwise the WHATWG error is reported. Relative input has no authority to check and
 // keeps the legacy behavior.
 function legacyParse(input: string, parseQueryString: boolean | undefined, whatwgError: unknown, slashesDenoteHost?: boolean): ParsedUrl {
-    const parsed = urllib.parse(input, parseQueryString as false, slashesDenoteHost);
     const authority = AUTHORITY.exec(input.replace(LEGACY_TRIM, ''));
+    const written = authority ? authority[2].slice(authority[2].lastIndexOf('@') + 1) : '';
+    // Refused below in any case, but the legacy parser would print a warning with the whole
+    // URL in it. An unescaped '/' in a password ends up here: 'smtp://user:pa/ss@example.com'
+    if (authority && authority[1] && !HOST_AND_PORT.test(written)) {
+        throw whatwgError;
+    }
+    const parsed = urllib.parse(input, parseQueryString as false, slashesDenoteHost);
     if (authority && (authority[1] || parsed.hostname !== null)) {
-        const written = authority[2].slice(authority[2].lastIndexOf('@') + 1);
         if (!written || CONTROL_CHARS.test(written) || (parsed.host || '').toLowerCase() !== punycode.toASCII(written.toLowerCase())) {
             throw whatwgError;
         }
@@ -161,31 +199,6 @@ function normalizeHostname(raw: string, href: string): string {
     return mapped;
 }
 
-/**
- * The part of a URL that is safe to show in an error message or a log: the scheme, the host
- * and the path. The user name and password are secrets, and the query often holds one, the
- * signature of a storage URL for example
- *
- * @param value URL, valid or not
- * @returns The URL without credentials, query and fragment
- */
-export const redactUrl = (value: string): string => {
-    try {
-        const url = new URL(value);
-        if (url.host || url.protocol === 'file:') {
-            return url.protocol + '//' + url.host + url.pathname;
-        }
-    } catch (_err) {
-        // not a valid URL
-    }
-    value = (value || '').toString();
-    if (/@|%40/.test(value)) {
-        // there is no telling where the credentials end and whether that is in the query
-        return (/^[a-z][a-z0-9+.-]*:\/\//i.exec(value) || [''])[0] + '[redacted]';
-    }
-    return value.replace(/[?#][\s\S]*$/, '');
-};
-
 export const parse = (input?: string | null, parseQueryString?: boolean): ParsedUrl => {
     input = stripSurroundingWhitespace(input || '');
 
@@ -211,7 +224,16 @@ export const parse = (input?: string | null, parseQueryString?: boolean): Parsed
         // callers rely on, is preserved. This is the only path that can still
         // emit a deprecation warning; it fires for anything WHATWG cannot
         // represent, including legitimate relative URLs, not just malformed input.
-        return legacyParse(normalized, parseQueryString, err);
+        try {
+            return legacyParse(normalized, parseQueryString, err);
+        } catch (legacyErr) {
+            // Either parser puts the whole URL on its error, and applications log errors, so
+            // take the password out
+            if (legacyErr && typeof legacyErr === 'object' && 'input' in legacyErr) {
+                legacyErr.input = redactUrl(normalized);
+            }
+            throw legacyErr;
+        }
     }
 
     const hostname = normalizeHostname(u.hostname, u.href);

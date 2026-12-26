@@ -85,11 +85,14 @@ class SendmailTransport {
         if (typeof options === 'string') {
             this.path = options;
         } else if (typeof options === 'object') {
-            if (options.path) {
-                this.path = options.path;
+            // these name the program to run, so a polluted Object.prototype must not set them
+            const path = shared.readOption(options, 'path');
+            const args = shared.readOption(options, 'args');
+            if (path) {
+                this.path = path;
             }
-            if (Array.isArray(options.args)) {
-                this.args = options.args;
+            if (Array.isArray(args)) {
+                this.args = args;
             }
         }
 
