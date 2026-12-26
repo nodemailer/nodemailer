@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## [11.3.0](https://github.com/nodemailer/nodemailer/compare/v11.2.1...v11.3.0) (2026-12-26)
+
+
+### Features
+
+* **mailer:** send valid List headers and support NO and one-click unsubscribe ([dfbaebe](https://github.com/nodemailer/nodemailer/commit/dfbaebed3cd723e92b4822e113a06f6ced9d2b11))
+
 ## [11.2.1](https://github.com/nodemailer/nodemailer/compare/v11.2.0...v11.2.1) (2026-12-25)
 
 
