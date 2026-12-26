@@ -9,13 +9,8 @@ import MimeNode, {
     type MimeNodePreparedHeaderValue
 } from '../mime-node/index.js';
 import * as mimeFuncs from '../mime-funcs/index.js';
-import type {
-    MailComposerAlternative,
-    MailComposerAttachment,
-    MailComposerListHeaderEntry,
-    MailComposerListHeaders,
-    MailComposerOptions
-} from '../mail-composer/index.js';
+import { buildListHeader } from './list-headers.js';
+import type { MailComposerAlternative, MailComposerAttachment, MailComposerListHeaders, MailComposerOptions } from '../mail-composer/index.js';
 import type { DKIMOptions } from '../dkim/index.js';
 import type { SMTPEnvelopeDsn } from '../smtp-connection/index.js';
 import type { SMTPTransportAuthOptions } from '../smtp-transport/index.js';
@@ -97,7 +92,7 @@ export interface MailMessageListHeaderValue extends MimeNodePreparedHeaderValue 
 }
 
 /**
- * A List-* header as built from the list value, one prepared value per list entry
+ * A List-* header as built from the list value, holds no values if there is nothing to send
  */
 export interface MailMessageListHeader {
     /** Header key, 'list-' followed by the lowercase list key */
@@ -510,78 +505,20 @@ export default class MailMessage<T = SentMessageInfo> {
         if (!this.message || !this.data.list || typeof this.data.list !== 'object') {
             return;
         }
-        // add optional List-* headers
+        // add optional List-* headers. Each of these fields is allowed once, so a value from
+        // the list option replaces a custom header of the same name
         this._getListHeaders(this.data.list).forEach(listHeader => {
             listHeader.value.forEach(value => {
-                this.message.addHeader(listHeader.key, value);
+                this.message.setHeader(listHeader.key, value);
             });
         });
     }
 
     /** @internal */
     _getListHeaders(listData: MailComposerListHeaders): MailMessageListHeader[] {
-        // make sure an url looks like <protocol:url>
-        return Object.keys(listData).map(key => ({
-            key: 'list-' + key.toLowerCase().trim(),
-            value: ([] as (MailComposerListHeaderEntry | MailComposerListHeaderEntry[])[]).concat(listData[key] || []).map(value => ({
-                prepared: true,
-                foldLines: true,
-                value: ([] as MailComposerListHeaderEntry[])
-                    .concat(value || [])
-                    .map(value => {
-                        if (typeof value === 'string') {
-                            value = {
-                                url: value
-                            };
-                        }
-
-                        if (value && value.url) {
-                            // strip CR/LF so a comment can't inject extra header lines. DEL is neither
-                            // qtext nor ctext, so it can not be carried literally by either construct
-                            // and has to become an encoded word like any other non-plaintext value
-                            let comment = (value.comment || '').toString().replace(/\r?\n|\r/g, ' ');
-                            const needsEncoding = !mimeFuncs.isPlainText(comment) || /\x7f/.test(comment);
-
-                            if (key.toLowerCase().trim() === 'id') {
-                                // List-ID: "comment" <domain>, where an unescaped quote or a trailing
-                                // backslash in the comment would swallow the <domain> behind it
-                                comment = needsEncoding ? mimeFuncs.encodeWord(comment) : mimeFuncs.quoteString(comment);
-
-                                // List-ID expects a bare domain-like identifier, so strip the
-                                // scheme prefix that _formatListUrl adds or passes through
-                                return (value.comment ? comment + ' ' : '') + this._formatListUrl(value.url).replace(/^<[^:]+:\/{0,2}/, '<');
-                            }
-
-                            // List-*: <http://domain> (comment)
-                            // the ctext specials go out as quoted-pairs, otherwise a ")" closes the
-                            // comment early and leaves the rest as junk, an unpaired "(" opens a
-                            // nested comment that never closes, and a trailing backslash escapes
-                            // the closing ")" so the comment swallows whatever follows it
-                            comment = needsEncoding ? mimeFuncs.encodeWord(comment) : comment.replace(/[()\\]/g, '\\$&');
-
-                            return this._formatListUrl(value.url) + (value.comment ? ' (' + comment + ')' : '');
-                        }
-
-                        return '';
-                    })
-                    .filter(value => value)
-                    .join(', ')
-            }))
-        }));
-    }
-
-    /** @internal */
-    _formatListUrl(url: string): string {
-        // a url has no way to carry a control char or DEL, and the angle brackets around it
-        // are not a quoting construct, so anything left here lands in the header raw
-        url = url.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').replace(/[\s<]+|[\s>]+/g, '');
-        if (/^(https?|mailto|ftp):/.test(url)) {
-            return '<' + url + '>';
-        }
-        if (/^[^@]+@[^@]+$/.test(url)) {
-            return '<mailto:' + url + '>';
-        }
-
-        return '<http://' + url + '>';
+        return Object.keys(listData).map(listKey => {
+            const { key, value } = buildListHeader(listKey, listData[listKey]);
+            return { key, value: value ? [{ prepared: true, foldLines: true, value }] : [] };
+        });
     }
 }

@@ -75,17 +75,24 @@ export interface MailComposerAttachments {
 }
 
 /**
- * A List-* header entry, a bare url or an url with a comment
+ * A List-* header entry, a bare url or an url with a comment. For the post key the value 'NO'
+ * marks a list that does not allow posting
  */
-export type MailComposerListHeaderEntry = string | { url: string; comment?: string | undefined };
+export type MailComposerListHeaderEntry = string | URL | { url: string | URL; comment?: string | undefined };
 
 /**
  * The list value: List-* headers keyed by the part after "List-" (help, unsubscribe,
- * subscribe, post, owner, archive, id). An array emits one header per entry, an entry that
- * is itself an array joins its values into one header
+ * subscribe, post, owner, archive, id). The values of an array are joined into one header, as
+ * each of these is allowed once per message. For the id key only the first value is used. A
+ * header set here replaces one of the same name in the headers option
  */
 export interface MailComposerListHeaders {
-    [key: string]: MailComposerListHeaderEntry | (MailComposerListHeaderEntry | MailComposerListHeaderEntry[])[];
+    /**
+     * Adds List-Unsubscribe-Post: List-Unsubscribe=One-Click (RFC 8058). Requires an https url
+     * in unsubscribe that accepts POST requests, and a DKIM signature
+     */
+    unsubscribePost?: boolean | undefined;
+    [key: string]: MailComposerListHeaderEntry | (MailComposerListHeaderEntry | MailComposerListHeaderEntry[])[] | boolean | undefined;
 }
 
 /**

@@ -784,17 +784,4 @@ describe('MailMessage content handling', () => {
             });
         });
     });
-
-    describe('_formatListUrl', () => {
-        it('should wrap urls and addresses in angle brackets', () => {
-            const message = new MailMessage(mailer, {});
-
-            assert.strictEqual(message._formatListUrl('https://example.com/u'), '<https://example.com/u>');
-            assert.strictEqual(message._formatListUrl('mailto:u@example.com'), '<mailto:u@example.com>');
-            assert.strictEqual(message._formatListUrl('ftp://example.com/x'), '<ftp://example.com/x>');
-            assert.strictEqual(message._formatListUrl('u@example.com'), '<mailto:u@example.com>');
-            assert.strictEqual(message._formatListUrl('example.com/u'), '<http://example.com/u>');
-            assert.strictEqual(message._formatListUrl(' <https://example.com/u> '), '<https://example.com/u>');
-        });
-    });
 });

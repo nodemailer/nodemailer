@@ -94,10 +94,21 @@ const cases: Record<string, Record<string, Case>> = {
                 post: [['https://example.com/post', { url: 'admin@example.com?subject=post', comment: 'Õ' }]]
             }
         }),
-        'list header from a flat array': mail(
-            { list: { help: ['https://example.com/help', 'admin@example.com'] } },
-            { 'list/field-duplicate': 'an array adds a header for every entry, a nested array joins them' }
-        ),
+        'list header from a flat array': mail({ list: { help: ['https://example.com/help', 'admin@example.com'] } }),
+        'list header set twice': mail({ list: { help: 'https://example.com/help' }, headers: { 'List-Help': '<https://example.com/other>' } }),
+        'list header with several ids': mail({ list: { id: ['list.example.com', 'other.example.com'] } }),
+        'list header with a long comment': mail({
+            list: {
+                help: { url: 'https://example.com/help', comment: '\u00d5'.repeat(80) },
+                owner: { url: 'admin@example.com', comment: 'x'.repeat(1100) },
+                archive: { url: 'https://example.com/archive', comment: '=?utf-8?Q?a b?=' },
+                id: { url: 'list.example.com', comment: '\u00d5'.repeat(80) }
+            }
+        }),
+        'list header with non-ascii urls': mail({
+            list: { help: 'https://j\u00f5geva.ee/\u00f5', owner: 'admin@j\u00f5geva.ee?subject=L\u00f5peta see', id: 'list.j\u00f5geva.ee' }
+        }),
+        'list that does not allow posting': mail({ list: { post: { url: 'NO', comment: 'posting not allowed' } } }),
         'one-click unsubscribe': {
             ...mail({ list: { unsubscribe: 'https://example.com/u' }, headers: { 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),
             unsigned: { 'list/one-click-signed': 'requires a DKIM signature' }
