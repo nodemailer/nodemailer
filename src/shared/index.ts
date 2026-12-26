@@ -573,7 +573,8 @@ export const parseConnectionUrl = (str?: string | null): ConnectionUrlOptions =>
         // tls is nested object
         if (key.indexOf('tls.') === 0) {
             lKey = key.substr(4);
-            if (!options.tls) {
+            // an inherited tls object is shared by everything in the process, never write to it
+            if (!Object.hasOwn(options, 'tls') || !options.tls) {
                 options.tls = {};
             }
             obj = options.tls;
@@ -582,9 +583,9 @@ export const parseConnectionUrl = (str?: string | null): ConnectionUrlOptions =>
             return;
         }
 
-        // `in` already keeps "__proto__" out, but only as a side effect of it being an
-        // Object.prototype member. Say it, so the protection survives a change to the check
-        if (!isProtoKey(lKey) && !(lKey in obj)) {
+        // Only an own key counts as already set. `in` also matches the keys of a polluted
+        // Object.prototype, which dropped options like disableFileAccess or requireTLS
+        if (!isProtoKey(lKey) && !Object.hasOwn(obj, lKey)) {
             obj[lKey] = value;
         }
     });
@@ -962,8 +963,9 @@ export const assign = function (...args: ({ [key: string]: any } | false | null 
             if (['tls', 'auth'].includes(key) && (source as { [key: string]: any })[key] && typeof (source as { [key: string]: any })[key] === 'object') {
                 // tls and auth are special keys that need to be enumerated separately
                 // other objects are passed as is. Enumerating is a copy of user supplied
-                // keys just like the loop above, so it gets the same treatment
-                target[key] = copyOwnKeys(target[key] || {}, (source as { [key: string]: any })[key]);
+                // keys just like the loop above, so it gets the same treatment. The target
+                // has to be its own object, an inherited one is shared by the whole process
+                target[key] = copyOwnKeys((Object.hasOwn(target, key) && target[key]) || {}, (source as { [key: string]: any })[key]);
             } else {
                 target[key] = (source as { [key: string]: any })[key];
             }
