@@ -17,7 +17,7 @@ E-mail sending library for Node.js. Zero runtime dependencies. Written in TypeSc
 - `src/well-known/services.json` - the list of well-known SMTP services, the file to edit. `src/well-known/services.ts` is generated from it the same way as `package-info.ts`, and the build copies the JSON into `dist/well-known/` because `require('nodemailer/lib/well-known/services.json')` is used by downstream projects.
 - `scripts/build.js` - the build: generates `src/package-info.ts` and `src/well-known/services.ts`, runs `tsc` with `tsconfig.esm.json` and `tsconfig.cjs.json`, writes a `package.json` with the module format into each output directory, and rewrites CommonJS modules that only have a default export so `require()` returns the class or function itself.
 - `dist/` - build output, gitignored; it is what gets published to npm (`src/` is not part of the package).
-- `test/` - mirrors `src/` structure, TypeScript, run with `node --import tsx --test`. Most suites spin up real `smtp-server` instances on ephemeral ports; raw `net` servers are used when byte-exact reply control is needed (e.g. injecting non-ASCII or invalid UTF-8). `test/package/package-test.ts` loads the built `dist/` output through the `exports` map the way an installed copy is loaded.
+- `test/` - mirrors `src/` structure, TypeScript, run with `node --import tsx --test`. The transport and connection suites spin up real `smtp-server` instances on ephemeral ports; raw `net` servers are used when byte-exact reply control is needed (e.g. injecting non-ASCII or invalid UTF-8). `test/package/package-test.ts` loads the built `dist/` output through the `exports` map the way an installed copy is loaded.
 
 Each transport must implement `name`, `version`, and `send(mail, callback)`. `Mail` discovers them via duck typing.
 
@@ -33,12 +33,12 @@ Each transport must implement `name`, `version`, and `send(mail, callback)`. `Ma
 
 ## Platform constraints
 
-EmailEngine bundles Nodemailer into a single executable with [`@yao-pkg/pkg`](https://github.com/yao-pkg/pkg), which snapshots a CommonJS `require()` graph and cannot load ES modules. Two rules follow:
+EmailEngine bundles Nodemailer into a single executable with [`@yao-pkg/pkg`](https://github.com/yao-pkg/pkg), which snapshots a CommonJS `require()` graph and cannot load ES modules. That is the reason for the second rule below; the Node.js minimum is this package's own, EmailEngine itself needs Node 22.19 or newer:
 
-- **Node.js 20 is the minimum supported version.** Runtime code, tests and tooling must work on Node 20, 22 and 24 (see above).
+- **Node.js 20 is the minimum supported version.** Runtime code, tests and tooling must work on Node 20, 22, 24 and latest (see above).
 - **The CommonJS build in `dist/cjs/` must be genuinely CommonJS-loadable**, with `require(esm)` switched off. Node 22+ (and 20.19) load ES modules through `require()` by default, which would hide an ES module reached from the CommonJS build until the pkg binary fails on it. A CommonJS entry that only wraps a dynamic `import()` of ESM code does not count. Nodemailer has no runtime dependencies; if one is ever added it must be CommonJS-loadable too, and an ESM-only major is never taken: pin the last CommonJS major in `.ncurc.cjs` (`reject`, or a `target` of `minor`/`patch`) with a comment giving the reason.
 
-Check with `npm run test:cjs`. It builds `dist/`, then `test/package/cjs-smoke.cjs` requires the entry `exports.require` points to and every `./lib/<module>` subpath under `NODE_OPTIONS=--no-experimental-require-module`, composes a DKIM-signed message and delivers one over SMTP to an in-process server. It is plain JavaScript on purpose: tsx's loader would transpile an ES module and mask the failure. CI runs it on Node 22 and 24 (Node 20 has no such flag).
+Check with `npm run test:cjs`. It builds `dist/`, then `test/package/cjs-smoke.cjs` requires the entry `exports.require` points to and every `./lib/<module>` subpath under `NODE_OPTIONS=--no-experimental-require-module`, composes a DKIM-signed message and delivers one over SMTP to an in-process server. It is plain JavaScript on purpose: tsx's loader would transpile an ES module and mask the failure. CI runs it on every version except Node 20.
 
 ## Export shapes
 
@@ -53,7 +53,7 @@ Deep imports such as `require('nodemailer/lib/mail-composer')` and `require('nod
 - Callback-first style throughout the public API. Many internals are still callback-based; match the style of the file you are editing rather than introducing promises mid-module.
 - Every options object a class or function reads gets an exported interface in the same file, named after the module (`SMTPConnectionOptions`, `DKIMOptions`, `MailComposerOptions`). Only include fields the code actually reads. The root entry re-exports the public ones.
 - Every optional property is declared with an explicit `| undefined` (`replyTo?: MimeNodeAddressInput | undefined`), the way `@types/nodemailer` declared them. Without it, a consumer compiling with `exactOptionalPropertyTypes` cannot pass a value that may be undefined, which is a breaking change for them (#1853). This applies to `declare` class fields and to properties written inline inside another type, but never to optional function parameters, where the flag does not apply. A function type needs parentheses so the union does not bind to the return type: `normalizeHeaderKey?: ((key: string, value: string) => string) | undefined`. Our own `exactOptionalPropertyTypes` catches assignments, not declarations, so the rule is enforced by the mapped-type sweep in `test/package/types-consumer-test.ts`, which type-checks a consumer against the built `dist/` and names any property that is missing it. Add a new public options interface to that sweep.
-- The classes `@types/nodemailer` declared a namespace for (`Mail`, the six transports, `SMTPConnection`, `MimeNode`, `DKIM`, `XOAuth2`) carry a type-only `declare namespace` with the same aliases (`Mail.Options`, `SMTPTransport.Options`, ...). Keep those aliases when renaming option types, and re-export new public types from `src/nodemailer.ts`. Internal classes do not get a namespace.
+- The classes `@types/nodemailer` declared a namespace for (`Mail`, the six transports, `SMTPConnection`, `MimeNode`, `DKIM`, `XOAuth2`) carry a type-only `declare namespace` with the same aliases (`Mail.Options`, `SMTPTransport.Options`, ...). Keep those aliases when renaming option types, and re-export new public types from `src/nodemailer.ts`. `MailComposer`, `MessageParser`, `RelaxedBody`, `addressparser` and `nmfetch` have one as well, keep those too. Other internal classes do not get a namespace.
 - Errors carry extra properties (`code`, `response`, `responseCode`, `command`, ...). Type them as `NodemailerError` from `src/errors.ts` and assign `err.code` from the constants exported there.
 - Prettier handles formatting; ESLint with typescript-eslint handles correctness, and `npm run lint` also runs the type-check. Run `npm run format` and `npm run lint` before sending changes.
 - camelCase for variables and methods, PascalCase for classes and types. Snake_case is not used.
@@ -62,13 +62,13 @@ Deep imports such as `require('nodemailer/lib/mail-composer')` and `require('nod
 
 ## Testing
 
-- `npm test` - builds first (`pretest`), then runs the full suite via `node --import tsx --test` against `src/` (~150s, about 1590 tests, runs serially).
+- `npm test` - builds first (`pretest`), then runs the full suite via `node --import tsx --test` against `src/` (~150s, about 1900 tests, runs serially).
 - `npm run test:coverage` - same suite under `c8`, source-mapped back to `src/`.
 - `npm run lint` / `npm run lint:fix` - ESLint; `lint` also runs `npm run typecheck` (`tsc --noEmit` over `src/` and `test/`).
 - `npm run build` - produce `dist/`.
 - `npm run test:cjs` - build, then load the CommonJS build with `require(esm)` switched off (see Platform constraints).
 - `npm run format` / `npm run format:check` (Prettier, `printWidth` 160, shared with the sibling packages).
-- `npm run test:bun` - the same suite under Bun against the built output.
+- `npm run test:bun` - builds first, then runs the same suite under Bun (against `src/`, only `test/package/` loads the built output).
 - Single file: `node --import tsx --test test/mailer/mail-message-test.ts`.
 - `npm run fuzz:addressparser -- diff [--ref HEAD~1] [--count N] [--seed S] [--expect <regex>] [--oracle]` and `npm run fuzz:addressparser -- scale [--ref <ref>]` (`scripts/fuzz-addressparser.js`). `npm run fuzz:addressparser -- check [--count N] [--seed S]` runs the two properties of the parser over more inputs than the test suite does: fields generated from the RFC 5322 grammar name exactly their mailboxes, and nothing an application approves for one domain is read as a mailbox at another one. Run all three after any change to `src/addressparser/` or to how `src/mime-node/` uses it. `diff` parses seeded random inputs (specials, whitespace, CR/LF, Unicode spaces, non-ASCII, attack shapes) with the working tree and with `src/` at a git ref (extracted with `git archive`, the tree is not touched), and reports changed parses and envelope recipients, flagging any envelope domain that moved; `--expect` labels the class the change is meant to touch so anything outside it stands out. It is informational and exits 0. `--oracle` compares changed inputs with Python's `email._header_value_parser` (skipped without `python3`); Python and mailauth disagree on Unicode spaces, so a change there needs judgment rather than matching Python. `scale` times `prefix + unit.repeat(n)` at n and 4n over the known quadratic trap shapes and exits 1 when a ratio above 9 survives a re-measure.
 - Test dependencies without type definitions are declared as `any` modules in `test/types/modules.d.ts`.
@@ -77,9 +77,9 @@ Always run `npm test` and `npm run lint` before considering a change done. Tests
 
 ## Releases
 
-Releases, version numbers, the `version` field in `package.json`, git tags, `CHANGELOG.md` entries, and npm publication are all managed automatically by the release-please GitHub Action (`.github/workflows/release.yaml`, configured by `.release-please-config.json`). **Never edit any of these manually and never propose manual edits to them.**
+Releases, version numbers, the `version` field in `package.json`, git tags, `CHANGELOG.md` entries, and npm publication are all managed automatically by the release-please GitHub Action (`.github/workflows/release.yaml`, which passes `release-type: node`; `.release-please-config.json` is not read by it). **Never edit any of these manually and never propose manual edits to them.**
 
-Release-please derives the next version and changelog from Conventional Commit messages on `master`, opens a release PR (`chore: release X.Y.Z [skip-ci]`), and publishes to npm with provenance when that PR is merged. The `prepare` script builds `dist/` on install and before publish, so build output is never committed. The only thing that should land on `master` between releases is normal commits with Conventional Commit prefixes, release-please takes care of the rest.
+Release-please derives the next version and changelog from Conventional Commit messages on `master`, opens a release PR (`chore(master): release X.Y.Z`), and publishes to npm with provenance when that PR is merged. The `prepare` script builds `dist/` on install and before publish, so build output is never committed. The only thing that should land on `master` between releases is normal commits with Conventional Commit prefixes, release-please takes care of the rest.
 
 Conventional Commit prefixes used in this repo: `fix:` (patch release), `feat:` (minor release), and `chore:`/`build:`/`ci:`/`docs:`/`refactor:`/`style:`/`test:` for changes that should not cut a release. Use `fix:` for anything users would benefit from seeing in the changelog, including security fixes (reference the GHSA in the body). Never use `fix:` or `feat:` for tooling changes.
 
