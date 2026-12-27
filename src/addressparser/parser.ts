@@ -282,15 +282,19 @@ interface Brackets {
 /**
  * Whether an address reads differently once compatibility mapping is applied to it, which is
  * what happens to a domain on its way to DNS (UTS #46): U+FF20 becomes an '@', and U+3002 a
- * dot, while U+00AD is dropped, and both may leave an empty label behind
+ * dot, while U+00AD is dropped, and both may leave an empty label behind.
+ *
+ * Mapped one character at a time: normalize() sorts a run of combining marks in quadratic time,
+ * so a single long address could block the process. A delimiter or a dot always comes from one
+ * character. A mark behind it can only hide it, U+FF1C U+0338 composes to U+226E.
  */
 function changesWhenMapped(spec: Pick<Spec, 'local' | 'domain'>): boolean {
     if (!/[^\x00-\x7f]/.test(spec.local + spec.domain)) {
         return false;
     }
-    const delimiters = (spec.local + spec.domain).replace(/[\x00-\x7f]+/g, '').normalize('NFKC');
-    const domain = spec.domain
-        .normalize('NFKC')
+    const map = (text: string) => text.replace(/[^\x00-\x7f]/gu, char => char.normalize('NFKC'));
+    const delimiters = map((spec.local + spec.domain).replace(/[\x00-\x7f]+/g, ''));
+    const domain = map(spec.domain)
         .replace(/\p{Default_Ignorable_Code_Point}+/gu, '')
         .replace(/\u3002/g, '.');
     return /[\s"(),:;<>@[\\\]]/.test(delimiters) || /^\.|\.\.|\.$/.test(domain);

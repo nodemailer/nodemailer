@@ -360,7 +360,10 @@ const SCALE_UNITS = [
     '(x) . (y) c',
     '(x).',
     '.(x)',
-    'a@b.c (x) .d, '
+    'a@b.c (x) .d, ',
+    // combining marks that normalize() has to sort
+    '\u0301\u0316',
+    '\u0301\uff9e'
 ];
 
 function timeParse(parse, prefix, unit, n) {
