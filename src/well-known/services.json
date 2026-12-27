@@ -40,7 +40,8 @@
         "description": "AOL Mail",
         "domains": ["aol.com"],
         "host": "smtp.aol.com",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "Aruba": {
@@ -85,7 +86,8 @@
     "DebugMail": {
         "description": "DebugMail (email testing service)",
         "host": "debugmail.io",
-        "port": 25
+        "port": 25,
+        "requireTLS": true
     },
 
     "Disroot": {
@@ -94,14 +96,16 @@
         "host": "disroot.org",
         "port": 587,
         "secure": false,
-        "authMethod": "LOGIN"
+        "authMethod": "LOGIN",
+        "requireTLS": true
     },
 
     "DynectEmail": {
         "description": "Dyn Email Delivery",
         "aliases": ["Dynect"],
         "host": "smtp.dynect.net",
-        "port": 25
+        "port": 25,
+        "requireTLS": true
     },
 
     "ElasticEmail": {
@@ -116,7 +120,8 @@
         "description": "Ethereal Email (email testing service)",
         "aliases": ["ethereal.email"],
         "host": "smtp.ethereal.email",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "eusend": {
@@ -156,7 +161,8 @@
         "description": "Gandi Mail",
         "aliases": ["Gandi", "Gandi Mail"],
         "host": "mail.gandi.net",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "Gmail": {
@@ -180,14 +186,16 @@
         "description": "GMX Mail",
         "domains": ["gmx.com"],
         "host": "mail.gmx.com",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "GMX.net": {
         "description": "GMX Mail (Germany)",
         "domains": ["gmx.net", "gmx.de"],
         "host": "mail.gmx.net",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "Godaddy": {
@@ -221,7 +229,8 @@
 
     "hot.ee": {
         "description": "Hot.ee (Estonian email provider)",
-        "host": "mail.hot.ee"
+        "host": "mail.hot.ee",
+        "requireTLS": true
     },
 
     "Hotmail": {
@@ -229,7 +238,8 @@
         "aliases": ["Outlook", "Outlook.com", "Hotmail.com"],
         "domains": ["hotmail.com", "outlook.com"],
         "host": "smtp-mail.outlook.com",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "iCloud": {
@@ -237,14 +247,16 @@
         "aliases": ["Me", "Mac"],
         "domains": ["icloud.com", "me.com", "mac.com"],
         "host": "smtp.mail.me.com",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "Infomaniak": {
         "description": "Infomaniak Mail (Swiss hosting provider)",
         "host": "mail.infomaniak.com",
         "domains": ["ik.me", "ikmail.com", "etik.com"],
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "KolabNow": {
@@ -266,12 +278,14 @@
     "Loops": {
         "description": "Loops",
         "host": "smtp.loops.so",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "mail.ee": {
         "description": "Mail.ee (Estonian email provider)",
-        "host": "smtp.mail.ee"
+        "host": "smtp.mail.ee",
+        "requireTLS": true
     },
 
     "Mail.ru": {
@@ -284,7 +298,8 @@
     "Mailcatch.app": {
         "description": "Mailcatch (email testing service)",
         "host": "sandbox-smtp.mailcatch.app",
-        "port": 2525
+        "port": 2525,
+        "requireTLS": true
     },
 
     "Maildev": {
@@ -296,7 +311,8 @@
     "MailerSend": {
         "description": "MailerSend",
         "host": "smtp.mailersend.net",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "Mailgun": {
@@ -309,45 +325,52 @@
     "Mailjet": {
         "description": "Mailjet",
         "host": "in.mailjet.com",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "Mailosaur": {
         "description": "Mailosaur (email testing service)",
         "host": "mailosaur.io",
-        "port": 25
+        "port": 25,
+        "requireTLS": true
     },
 
     "MailSenpai": {
         "description": "MailSenpai (SMTP Senpai, EU)",
         "host": "relay.mailsenpai.com",
         "port": 2525,
-        "secure": false
+        "secure": false,
+        "requireTLS": true
     },
 
     "Mailtrap": {
         "description": "Mailtrap",
         "host": "live.smtp.mailtrap.io",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "Mandrill": {
         "description": "Mandrill (by Mailchimp)",
         "host": "smtp.mandrillapp.com",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "Naver": {
         "description": "Naver Mail (Korean email provider)",
         "host": "smtp.naver.com",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "OhMySMTP": {
         "description": "OhMySMTP (email delivery service)",
         "host": "smtp.ohmysmtp.com",
         "port": 587,
-        "secure": false
+        "secure": false,
+        "requireTLS": true
     },
 
     "One": {
@@ -361,7 +384,8 @@
         "description": "Microsoft 365 / Office 365",
         "host": "smtp.office365.com",
         "port": 587,
-        "secure": false
+        "secure": false,
+        "requireTLS": true
     },
 
     "Oveyon": {
@@ -376,7 +400,8 @@
         "description": "Postmark",
         "aliases": ["PostmarkApp"],
         "host": "smtp.postmarkapp.com",
-        "port": 2525
+        "port": 2525,
+        "requireTLS": true
     },
 
     "Proton": {
@@ -437,20 +462,23 @@
     "SendCloud": {
         "description": "SendCloud (Chinese email delivery)",
         "host": "smtp.sendcloud.net",
-        "port": 2525
+        "port": 2525,
+        "requireTLS": true
     },
 
     "SendGrid": {
         "description": "SendGrid",
         "host": "smtp.sendgrid.net",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "SendinBlue": {
         "description": "Brevo (formerly Sendinblue)",
         "aliases": ["Brevo"],
         "host": "smtp-relay.brevo.com",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "Sendora": {
@@ -626,7 +654,8 @@
     "SMTP2GO": {
         "description": "SMTP2GO",
         "host": "mail.smtp2go.com",
-        "port": 2525
+        "port": 2525,
+        "requireTLS": true
     },
 
     "SpacePost": {
@@ -643,7 +672,8 @@
         "domains": ["sparkpost.com"],
         "host": "smtp.sparkpostmail.com",
         "port": 587,
-        "secure": false
+        "secure": false,
+        "requireTLS": true
     },
 
     "Teneo": {
@@ -656,7 +686,8 @@
     "Tipimail": {
         "description": "Tipimail (email delivery service)",
         "host": "smtp.tipimail.com",
-        "port": 587
+        "port": 587,
+        "requireTLS": true
     },
 
     "TurboSMTP": {
