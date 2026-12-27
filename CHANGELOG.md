@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## [11.4.1](https://github.com/nodemailer/nodemailer/compare/v11.4.0...v11.4.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **addressparser:** accept a name that repeats the address in single quotes ([4a2bfc3](https://github.com/nodemailer/nodemailer/commit/4a2bfc344c523512e37b78db8b2c307206382cf0)), closes [#1978](https://github.com/nodemailer/nodemailer/issues/1978)
+* **addressparser:** read long non-ASCII addresses in linear time ([9c9049b](https://github.com/nodemailer/nodemailer/commit/9c9049b98b1cada78be64f67fae51a3ccf4e224a))
+* use less CPU for sending large messages ([a871035](https://github.com/nodemailer/nodemailer/commit/a8710358ea57dd41895f589861098710e7478e28)), closes [#1977](https://github.com/nodemailer/nodemailer/issues/1977)
+* **well-known:** require STARTTLS for all services without implicit TLS ([12b3c09](https://github.com/nodemailer/nodemailer/commit/12b3c0978178436cd8ca648b4fb2adecfe636a8e))
+
 ## [11.4.0](https://github.com/nodemailer/nodemailer/compare/v11.3.1...v11.4.0) (2026-12-26)
 
 
