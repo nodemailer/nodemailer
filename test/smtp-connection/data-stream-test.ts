@@ -8,6 +8,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TransformOptions } from 'node:stream';
 import DataStream from '../../src/smtp-connection/data-stream.js';
+import { randomTexts, seededRandom, transformInChunks } from '../helpers/chunking.js';
 
 interface EncodedResult {
     output: Buffer;
@@ -158,6 +159,17 @@ describe('DataStream', () => {
             const input = Buffer.from([0xc3, 0xb6, 0x0a, 0x2e, 0xff]);
             const { output } = await encode([input]);
             assert.deepStrictEqual([...output], [0xc3, 0xb6, 0x0d, 0x0a, 0x2e, 0x2e, 0xff, 0x0d, 0x0a, 0x2e, 0x0d, 0x0a]);
+        });
+
+        it('matches a pattern based reference for generated messages', async () => {
+            const random = seededRandom(1977);
+            const cases = randomTexts(random, ['a', 'word', '.', '.', ' ', '\t', '\x00', '\xff', '\r\n', '\n', '\r'], 1000);
+            const outputs = await Promise.all(cases.map(text => transformInChunks(new DataStream(), Buffer.from(text, 'latin1'), () => 1 + random(6))));
+            outputs.forEach((output, i) => {
+                const lines = cases[i].replace(/\r\n|\r|\n/g, '\r\n').replace(/^\./gm, '..');
+                const expected = lines + (lines.endsWith('\r\n') ? '' : '\r\n') + '.\r\n';
+                assert.strictEqual(output.toString('latin1'), expected, JSON.stringify(cases[i]));
+            });
         });
 
         it('tracks the input and output byte counts', async () => {

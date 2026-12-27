@@ -13,6 +13,13 @@ export function seededRandom(seed: number): (max: number) => number {
 }
 
 /**
+ * Generates texts of 1 to 24 pieces, each piece picked from the list
+ */
+export function randomTexts(random: (max: number) => number, pieces: string[], count: number): string[] {
+    return Array.from({ length: count }, () => Array.from({ length: 1 + random(24) }, () => pieces[random(pieces.length)]).join(''));
+}
+
+/**
  * Writes `input` into the transform in chunks of the given sizes, a macrotask apart so every
  * chunk is processed on its own, and resolves with everything the transform emitted
  */

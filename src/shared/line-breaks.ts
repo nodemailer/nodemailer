@@ -1,4 +1,5 @@
 import { Transform, type TransformCallback } from 'node:stream';
+import { skipAbove } from './skip-above.js';
 
 const CR = 0x0d;
 const LF = 0x0a;
@@ -41,8 +42,13 @@ export default class LineBreaks extends Transform {
         let missing = 0;
         let afterCr = this._afterCr;
         for (let i = 0; i < chunk.length; i++) {
-            missing += this._isBare(afterCr, chunk[i]) ? 1 : 0;
-            afterCr = chunk[i] === CR;
+            const byte = chunk[i];
+            missing += this._isBare(afterCr, byte) ? 1 : 0;
+            afterCr = byte === CR;
+            if (byte > CR) {
+                // nothing is missing until the next line break
+                i = skipAbove(chunk, i + 1, CR) - 1;
+            }
         }
 
         if (!missing) {

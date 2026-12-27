@@ -142,6 +142,12 @@ class RelaxedBody extends Transform {
                 this._pendingWsp = true;
             } else {
                 outPos = this._emitContent(out, outPos, c);
+                // nothing is pending behind a content byte, the rest of the word is hashed as it is
+                let next = i + 1;
+                while (next < chunk.length && chunk[next] > CHAR_SPACE) {
+                    out[outPos++] = chunk[next++];
+                }
+                i = next - 1;
             }
         }
 

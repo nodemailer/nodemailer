@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { transformInChunks } from '../helpers/chunking.js';
+import { randomTexts, seededRandom, transformInChunks } from '../helpers/chunking.js';
 import LineBreaks, { type LineBreaksOptions } from '../../src/shared/line-breaks.js';
 
 const convert = async (input: string, options: LineBreaksOptions, chunkSize: () => number): Promise<string> =>
@@ -27,6 +27,14 @@ describe('LineBreaks Tests', () => {
         it('should keep text without bare line breaks with ' + name, async () => {
             assert.strictEqual(await convert('a\r\nb', options, () => 2), 'a\r\nb');
             assert.strictEqual(await convert('', options, () => 1), '');
+        });
+
+        it('should match a pattern based reference for generated text with ' + name, async () => {
+            const random = seededRandom(1977);
+            const bare = 'lf' in options ? /\r\n|\r|\n/g : /\r\n|\r/g;
+            const cases = randomTexts(random, ['a', 'word', '.', ' ', '\t', '\x00', '\r\n', '\n', '\r'], 500);
+            const outputs = await Promise.all(cases.map(text => convert(text, options, () => 1 + random(6))));
+            outputs.forEach((output, i) => assert.strictEqual(output, cases[i].replace(bare, '\r\n'), JSON.stringify(cases[i])));
         });
     }
 });

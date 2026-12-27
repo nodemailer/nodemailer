@@ -183,7 +183,7 @@ describe('DKIM RelaxedBody Tests', () => {
         it('should match the line based reference for generated bodies', async () => {
             const random = prng(20260902);
             const pick = (n: number) => Math.floor(random() * n);
-            const alphabet = ['a', 'b', ' ', ' ', '\t', '\r\n', '\r\n', '\n', '\r'];
+            const alphabet = ['a', 'b', 'word', '\x00', '\xff', ' ', ' ', '\t', '\r\n', '\r\n', '\n', '\r'];
 
             for (let i = 0; i < 1500; i++) {
                 let body = '';

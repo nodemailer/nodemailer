@@ -1,4 +1,5 @@
 import { Transform, type TransformCallback, type TransformOptions } from 'node:stream';
+import { skipAbove } from '../shared/skip-above.js';
 
 // bytes inserted into the output, shared as they are only ever copied by Buffer.concat
 const INSERT_LF = Buffer.from('\n');
@@ -77,6 +78,11 @@ export default class DataStream extends Transform {
                 chunks.push(insert);
                 chunklen += insert.length;
                 lastPos = i;
+            }
+
+            if (byte > 0x0d) {
+                // only a line break, or the byte behind one, can need an insert
+                i = skipAbove(chunk, i + 1, 0x0d) - 1;
             }
         }
 
