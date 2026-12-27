@@ -124,7 +124,8 @@ const APPROVED = 'company.test';
 const FRAGMENTS = [
     'a@evil.test', 'a@evil.test', '@company.test', '@company.test', 'b@company.test', 'company.test', '.company.test', 'evil.test',
     'a', 'Name', '@', '.', '(', ')', '(x)', '()', '<', '>', '<>', '"', '""', '"x"', '\\', '[', ']', '[1.2.3.4]', ':', ' ', ' ', '\t',
-    '\r\n ', '\n', '\r', '\0', '\v', '\u00a0', '\u3000', '\u200b', '\u202e', '\uff20', '\u3002'
+    '\r\n ', '\n', '\r', '\0', '\v', '\u00a0', '\u3000', '\u200b', '\u202e', '\uff20', '\u3002',
+    "'", "'a@evil.test'", "'b@company.test'", '<a@evil.test>', '<b@company.test>'
 ];
 
 /** A single entry put together from the pieces the reported bypasses were made of, often ending in the approved domain */

@@ -12,7 +12,7 @@
  *
  * Mistakes are read over only where readers can not disagree on the domain: loose words in front
  * of the address, a missing '>' at the very end of the field, doubled brackets, the same mailbox
- * written twice, doubled or trailing dots in the local part, a trailing dot of the domain, ';'
+ * written twice, also with the first one in single quotes, doubled or trailing dots in the local part, a trailing dot of the domain, ';'
  * between recipients, an unquoted ',' in a name and invisible characters around the address.
  */
 
@@ -590,8 +590,12 @@ class Parser {
         }
         const read = this.content(start, close);
         // an address in front of the brackets may only spell the same mailbox once more
-        const same = read && (!this.namesDomain(from, nameTo) || this.content(from, nameTo)?.address === read.address);
-        return same ? read : null;
+        if (!read || !this.namesDomain(from, nameTo)) {
+            return read;
+        }
+        const named = this.content(from, nameTo)?.address;
+        // some clients put single quotes around it, which are atext and end up in the address
+        return named === read.address || named === `'${read.address}'` ? read : null;
     }
 
     entry(from: number, to: number, comment: string): MailboxAddress {

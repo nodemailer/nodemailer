@@ -132,6 +132,8 @@ const UNITS = [
     '\u4e2d',
     // attack shapes
     'a@b',
+    "'a@b'",
+    "'",
     '(x)',
     '<a@b>',
     'v@victim.example',

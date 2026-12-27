@@ -400,6 +400,35 @@ describe('addressparser grammar', () => {
         assert.deepStrictEqual(addressparser('<Undisclosed-Recipient:;>'), [{ address: '', name: 'Undisclosed-Recipient:' }]);
     });
 
+    it('should read over single quotes around a name that repeats the address', () => {
+        for (const [input, name] of [
+            ["'user@example.com' <user@example.com>", "'user@example.com'"],
+            ["Kim 'user@example.com' <user@example.com>", "Kim 'user@example.com'"]
+        ]) {
+            assert.deepStrictEqual(addressparser(input), [{ address: 'user@example.com', name }], input);
+        }
+        assert.deepStrictEqual(
+            addressparser("'a@example.com' <a@example.com>, 'b@example.com' <b@example.com>").map(entry => entry.address),
+            ['a@example.com', 'b@example.com']
+        );
+    });
+
+    it('should not read over single quotes around anything but the same address (security)', () => {
+        for (const input of [
+            "'other@example.net' <user@example.com>",
+            "'other@example.com' <user@example.com>",
+            "'user@example.com <user@example.com>",
+            "user@example.com' <user@example.com>",
+            "''user@example.com'' <user@example.com>",
+            "'user@example.com'.example.net <user@example.com>",
+            "'other@example.net' 'user@example.com' <user@example.com>",
+            "'user@example.com' <user@example.com> <other@example.net>",
+            "'user@example.com' user@example.com"
+        ]) {
+            assert.deepStrictEqual(addressparser(input), [{ address: '', name: input }], input);
+        }
+    });
+
     it('should refuse a domain that compatibility mapping changes the structure of', () => {
         for (const input of [
             'a@evil.example\uff20good.example',
