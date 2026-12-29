@@ -154,7 +154,7 @@
     },
     "homepage": "https://nodemailer.com/",
     "devDependencies": {
-        "@aws-sdk/client-sesv2": "3.1197.0",
+        "@aws-sdk/client-sesv2": "3.1198.0",
         "@postalsys/eml-lint": "0.4.0",
         "@types/node": "20.19.43",
         "bunyan": "1.8.15",
@@ -163,7 +163,7 @@
         "eslint-config-prettier": "10.2.0",
         "globals": "17.15.1",
         "libbase64": "1.4.1",
-        "libmime": "5.6.5",
+        "libmime": "5.6.6",
         "libqp": "3.0.2",
         "mailauth": "8.2.5",
         "prettier": "3.10.3",
@@ -172,7 +172,7 @@
         "smtp-server": "3.23.5",
         "tsx": "4.23.16",
         "typescript": "6.0.3",
-        "typescript-eslint": "8.77.0"
+        "typescript-eslint": "8.79.0"
     },
     "engines": {
         "node": ">=20.0.0"
