@@ -897,6 +897,9 @@ export function resolveContent(
 
 function resolveContentValue(data: { [key: string]: any }, key: string | number, options: ResolveContentOptions, callback: ResolveContentCallback): void {
     let content = (data && data[key] && data[key].content) || data[key];
+    if (content && content.content === '' && !content.path && !content.href) {
+        content = '';
+    }
     const encoding = ((typeof data[key] === 'object' && data[key].encoding) || 'utf8')
         .toString()
         .toLowerCase()

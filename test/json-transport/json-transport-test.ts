@@ -207,6 +207,27 @@ describe('JSON Transport Tests', () => {
             }
         );
     });
+
+    it('should keep an empty string attachment content', (t, done) => {
+        let transport = nodemailer.createTransport({
+            jsonTransport: true
+        });
+
+        transport.sendMail(
+            {
+                from: 'a@example.com',
+                to: 'b@example.com',
+                text: 'Report attached',
+                attachments: [{ filename: 'report.csv', content: '' }]
+            },
+            (err: any, info: any) => {
+                assert.ok(!err);
+                let message = JSON.parse(info.message);
+                assert.deepStrictEqual(message.attachments, [{ content: '', filename: 'report.csv', contentType: 'text/csv' }]);
+                done();
+            }
+        );
+    });
 });
 
 describe('JSON Transport access control (disableFileAccess / disableUrlAccess)', () => {
