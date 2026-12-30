@@ -351,6 +351,13 @@
         "requireTLS": true
     },
 
+    "Mailway": {
+        "description": "Mailway SMTP relay",
+        "host": "smtp.mailway.net",
+        "port": 465,
+        "secure": true
+    },
+
     "Mandrill": {
         "description": "Mandrill (by Mailchimp)",
         "host": "smtp.mandrillapp.com",
