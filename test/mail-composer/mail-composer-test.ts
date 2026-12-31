@@ -10,6 +10,9 @@ import type MimeNode from '../../src/mime-node/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+// a string gets a transfer encoding of its own, a Buffer does not have to end up with the same one
+const getStructure = (message: string) => message.replace(/^Content-Transfer-Encoding: .*\r\n/gim, '');
+
 describe('MailComposer unit tests', () => {
     it('should create new MailComposer', () => {
         assert.ok(new MailComposer({}));
@@ -1126,6 +1129,39 @@ describe('MailComposer unit tests', () => {
                 });
             });
         }
+
+        for (const [key, type] of [
+            ['text', 'text/plain'],
+            ['watchHtml', 'text/watch-html'],
+            ['amp', 'text/x-amp-html'],
+            ['html', 'text/html'],
+            ['icalEvent', 'text/calendar']
+        ]) {
+            it(`should build a message where the content of the ${key} object is an empty string`, async () => {
+                const build = (content: string | Buffer) =>
+                    new MailComposer({
+                        messageId: 'empty',
+                        date: 'Sat, 21 Jun 2014 10:52:44 +0000',
+                        baseBoundary: 'test',
+                        [key]: { content }
+                    })
+                        .compile()
+                        .build();
+
+                const message = (await build('')).toString();
+                assert.ok(message.includes('Content-Type: ' + type));
+                // empty is empty, whichever type the content has
+                assert.strictEqual(getStructure(message), getStructure((await build(Buffer.alloc(0))).toString()));
+            });
+        }
+
+        it('should prefer the path of an html object over an empty content', async () => {
+            const message = await new MailComposer({ html: { content: '', path: __dirname + '/fixtures/attachment.bin' } }).compile().build();
+            const file = await new MailComposer({ html: { path: __dirname + '/fixtures/attachment.bin' } }).compile().build();
+            const body = (value: Buffer) => value.toString().split('\r\n\r\n').slice(1).join('\r\n\r\n');
+            assert.ok(body(message).trim());
+            assert.strictEqual(body(message), body(file));
+        });
 
         it('should load icalEvent from file for both alternative and attachment parts', (t, done) => {
             let data = {

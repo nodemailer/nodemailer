@@ -191,7 +191,8 @@ export interface MailComposerOptions {
  */
 function isContentObject(value: unknown): value is MailComposerAlternative {
     const content = value as MailComposerAlternative;
-    return typeof value === 'object' && !!(content.content || content.path || content.href || content.raw);
+    // an empty string is content as well, the descriptor holding it must not be taken for the content
+    return typeof value === 'object' && !!(content.content || content.content === '' || content.path || content.href || content.raw);
 }
 
 /**
