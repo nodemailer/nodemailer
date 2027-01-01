@@ -223,7 +223,24 @@ const TEXT_HEADER = /^(Subject|Comments|Content-Description|X-.*)$/i;
 // The most octets a line can have (RFC 5322 section 2.1.1)
 const MAX_LINE_LENGTH = 998;
 
-const FORMATTED_HEADERS = ['From', 'Sender', 'To', 'Cc', 'Bcc', 'Reply-To', 'Date', 'References'];
+const FORMATTED_HEADERS = [
+    'From',
+    'Sender',
+    'To',
+    'Cc',
+    'Bcc',
+    'Reply-To',
+    'Date',
+    'References',
+    'Resent-From',
+    'Resent-Sender',
+    'Resent-To',
+    'Resent-Cc',
+    'Resent-Bcc',
+    'Resent-Reply-To',
+    'Resent-Date',
+    'Resent-Message-ID'
+];
 
 // An address that carries no special anywhere can be emitted bare in a header, everything
 // else goes into angle brackets so that the header can not be read as more addresses than
@@ -936,7 +953,14 @@ class MimeNode {
             const options: { prepared?: boolean; foldLines?: boolean } = {};
             const formattedHeaders = FORMATTED_HEADERS;
 
-            if (value && typeof value === 'object' && !formattedHeaders.includes(key)) {
+            // A { value, prepared } object is unwrapped for every header, formatted ones
+            // included: it is the only object shape that carries a 'value' key, an address
+            // object, a list of addresses and a Date do not
+            if (
+                value &&
+                typeof value === 'object' &&
+                (!formattedHeaders.includes(key) || (!Array.isArray(value) && !(value instanceof Date) && Object.prototype.hasOwnProperty.call(value, 'value')))
+            ) {
                 // the keys come from a caller supplied header object and `options.prepared`
                 // below decides whether the value is emitted raw, so an own "__proto__" key
                 // here would turn an unfolded value into header injection
@@ -1019,6 +1043,7 @@ class MimeNode {
                     break;
 
                 case 'Bcc':
+                case 'Resent-Bcc':
                     if (!this.keepBcc) {
                         // skip BCC values
                         return;
@@ -1885,10 +1910,21 @@ class MimeNode {
             case 'Reply-To':
                 return this._convertAddresses(this._parseAddresses(value as MimeNodeAddressInput));
 
-            // A custom header that holds addresses (RFC 8098 section 2.1). These are not recipients
-            // of the message, so an entry that names no mailbox is not reported as refused, the
-            // value is kept as the text it is instead
-            case 'Disposition-Notification-To': {
+            // Headers that hold addresses without naming recipients of this message:
+            // Disposition-Notification-To (RFC 8098 section 2.1) and the resent fields
+            // (RFC 5322 section 3.6.6), which describe an earlier sending of the message.
+            // An entry that names no mailbox is not reported as refused, the value is
+            // kept as the text it is instead
+            case 'Disposition-Notification-To':
+            case 'Resent-From':
+            case 'Resent-Sender':
+            case 'Resent-To':
+            case 'Resent-Cc':
+            case 'Resent-Bcc':
+            case 'Resent-Reply-To': {
+                if (value && typeof value === 'object') {
+                    return this._convertAddresses(this._parseAddresses(value as MimeNodeAddressInput));
+                }
                 const text = (value || '').toString().replace(/\r?\n|\r/g, ' ');
                 const addresses: MimeNodeAddress[] = [];
                 const refused = this._collectAddresses(text, addresses, new Set());
@@ -1897,6 +1933,7 @@ class MimeNode {
 
             // values enclosed in <>
             case 'Message-ID':
+            case 'Resent-Message-ID':
             case 'In-Reply-To':
             case 'Content-ID':
                 // a msg-id is structured, so an encoded word inside the angle brackets would
@@ -1952,6 +1989,7 @@ class MimeNode {
             }
 
             case 'Date':
+            case 'Resent-Date':
                 if (Object.prototype.toString.call(value) === '[object Date]') {
                     return formatDate(value as Date);
                 }
