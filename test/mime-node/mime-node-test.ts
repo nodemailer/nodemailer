@@ -3679,4 +3679,50 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
             }
         });
     });
+
+    describe('resent fields', () => {
+        it('should encode only the names in resent address fields', () => {
+            for (const key of ['Resent-From', 'Resent-Sender', 'Resent-To', 'Resent-Cc', 'Resent-Bcc', 'Resent-Reply-To']) {
+                assert.strictEqual(MimeNode.encodeHeaderValue(key, 'Jõgeva <a@example.com>'), '=?UTF-8?Q?J=C3=B5geva?= <a@example.com>', key);
+                assert.strictEqual(MimeNode.encodeHeaderValue(key, 'a@jõgeva.ee'), 'a@xn--jgeva-dua.ee', key);
+                assert.strictEqual(MimeNode.encodeHeaderValue(key, 'nobody'), 'nobody', key);
+            }
+            assert.strictEqual(
+                MimeNode.encodeHeaderValue('Resent-To', [{ name: 'Jõgeva', address: 'a@example.com' }]),
+                '=?UTF-8?Q?J=C3=B5geva?= <a@example.com>'
+            );
+        });
+
+        it('should format Resent-Date and Resent-Message-ID like Date and Message-ID', () => {
+            assert.strictEqual(MimeNode.encodeHeaderValue('Resent-Date', '2026-01-02T03:04:05Z'), 'Fri, 02 Jan 2026 03:04:05 +0000');
+            assert.strictEqual(MimeNode.encodeHeaderValue('Resent-Date', new Date('2026-01-02T03:04:05Z')), 'Fri, 02 Jan 2026 03:04:05 +0000');
+            assert.strictEqual(MimeNode.encodeHeaderValue('Resent-Message-ID', 'abc@example.com'), '<abc@example.com>');
+        });
+
+        it('should emit resent fields without adding recipients, and keep Resent-Bcc out', async () => {
+            const node = new MimeNode('text/plain').setHeader({
+                from: 'a@example.com',
+                to: 'b@example.com',
+                'Resent-Bcc': 'secret@example.com',
+                'Resent-To': { name: 'Jõgeva', address: 'c@example.com' },
+                'Resent-Date': new Date('2026-01-02T03:04:05Z'),
+                'Resent-Message-ID': 'abc@example.com'
+            });
+            const message = (await node.build()).toString();
+            assert.match(message, /^Resent-To: =\?UTF-8\?Q\?J=C3=B5geva\?= <c@example\.com>\r$/m);
+            assert.match(message, /^Resent-Date: Fri, 02 Jan 2026 03:04:05 \+0000\r$/m);
+            assert.match(message, /^Resent-Message-ID: <abc@example\.com>\r$/m);
+            assert.doesNotMatch(message, /Resent-Bcc|secret@example\.com/);
+            assert.deepStrictEqual(node.getEnvelope(), { from: 'a@example.com', to: ['b@example.com'] });
+        });
+
+        it('should keep Resent-Bcc with keepBcc, and keep the { value } form working', async () => {
+            const node = new MimeNode('text/plain', { keepBcc: true }).setHeader({
+                from: 'a@example.com',
+                to: 'b@example.com',
+                'Resent-Bcc': { value: 'Jõgeva <secret@example.com>' }
+            });
+            assert.match((await node.build()).toString(), /^Resent-Bcc: =\?UTF-8\?Q\?J=C3=B5geva\?= <secret@example\.com>\r$/m);
+        });
+    });
 });
