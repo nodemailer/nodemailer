@@ -172,7 +172,7 @@ export function encodeWord(data: string | Buffer, mimeWordEncoding?: string, max
 
                 // check if we can add this character to the existing string
                 // without breaking byte length limit
-                if (Buffer.byteLength(lpart + chr) <= maxLength || i === 0) {
+                if (Buffer.byteLength(lpart + chr) <= maxLength || !lpart) {
                     lpart += chr;
                 } else {
                     // we hit the length limit, so push the existing string and start over
