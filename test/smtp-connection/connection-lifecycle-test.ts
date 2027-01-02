@@ -497,3 +497,117 @@ describe('SMTPConnection STARTTLS and connectionTimeout', { timeout: 10000 }, ()
         }
     });
 });
+
+describe('SMTPConnection EHLO extension parsing', { timeout: 10000 }, () => {
+    for (const [label, ehlo] of [
+        ['single-line greeting', '250 smtp-starttls.example.com Hello auth dsn size 100 pipelining 8bitmime smtputf8 requiretls\r\n'],
+        ['multi-line greeting', '250-mx-starttls.example.com Hello auth dsn size 500 pipelining 8bitmime smtputf8 requiretls\r\n250 HELP\r\n']
+    ]) {
+        it('does not read extensions or STARTTLS from a ' + label, async () => {
+            const server = await rawServer({ EHLO: ehlo });
+            try {
+                const client = createClient(server, { ignoreTLS: false });
+                await new Promise<void>((resolve, reject) => {
+                    client.once('error', reject);
+                    client.connect(() => resolve());
+                });
+
+                assert.ok(!server.commands.includes('STARTTLS'), 'STARTTLS must not be sent for ' + JSON.stringify(ehlo));
+                assert.strictEqual(client.allowsAuth, false);
+                assert.deepStrictEqual(client._supportedAuth, []);
+                assert.deepStrictEqual(client._supportedExtensions, []);
+                assert.strictEqual(client._maxAllowedSize, 0);
+                client.close();
+            } finally {
+                await closeServer(server);
+            }
+        });
+    }
+
+    it('ignores prefixed, suffixed, assigned and parameter tokens on EHLO extension lines', async () => {
+        const ehlo = [
+            '250-test',
+            '250-X-STARTTLS',
+            '250-STARTTLS-DISABLED',
+            '250-NO-PIPELINING',
+            '250-PIPELINING=NO',
+            '250-X-DSN',
+            '250-8BITMIME-EXT',
+            '250-SMTPUTF8-OFF',
+            '250-X-REQUIRETLS',
+            '250-X-AUTH PLAIN',
+            '250-AUTH-DISABLED',
+            '250-X-SIZE 100',
+            '250-SIZE-LIMIT 200',
+            '250-SIZED',
+            '250 X-CAPS STARTTLS AUTH DSN SIZE 300 PIPELINING 8BITMIME SMTPUTF8 REQUIRETLS',
+            ''
+        ].join('\r\n');
+        const server = await rawServer({ EHLO: ehlo });
+        try {
+            const client = createClient(server, { ignoreTLS: false });
+            await new Promise<void>((resolve, reject) => {
+                client.once('error', reject);
+                client.connect(() => resolve());
+            });
+
+            assert.ok(!server.commands.includes('STARTTLS'));
+            assert.strictEqual(client.allowsAuth, false);
+            assert.deepStrictEqual(client._supportedAuth, []);
+            assert.deepStrictEqual(client._supportedExtensions, []);
+            assert.strictEqual(client._maxAllowedSize, 0);
+            client.close();
+        } finally {
+            await closeServer(server);
+        }
+    });
+
+    it('parses valid EHLO extension keywords case-insensitively without duplicates', async () => {
+        const ehlo = [
+            '250-test',
+            '250-size 2048',
+            '250-Size 4096',
+            '250-pipelining',
+            '250-8bitmime',
+            '250-dsn',
+            '250-smtputf8',
+            '250-requiretls',
+            '250 auth',
+            ''
+        ].join('\r\n');
+        const server = await rawServer({ EHLO: ehlo });
+        try {
+            const client = createClient(server);
+            await new Promise<void>((resolve, reject) => {
+                client.once('error', reject);
+                client.connect(() => resolve());
+            });
+
+            assert.strictEqual(client.allowsAuth, true);
+            assert.deepStrictEqual(client._supportedAuth, []);
+            assert.deepStrictEqual(client._supportedExtensions, ['SMTPUTF8', 'DSN', '8BITMIME', 'REQUIRETLS', 'PIPELINING', 'SIZE']);
+            assert.strictEqual(client._maxAllowedSize, 2048);
+            client.close();
+        } finally {
+            await closeServer(server);
+        }
+    });
+
+    it('parses extension lines after an empty greeting line and a bare SIZE keyword', async () => {
+        const server = await rawServer({ EHLO: '250-\r\n250-SIZE\r\n250 PIPELINING\r\n' });
+        try {
+            const client = createClient(server);
+            await new Promise<void>((resolve, reject) => {
+                client.once('error', reject);
+                client.connect(() => resolve());
+            });
+
+            assert.deepStrictEqual(client._ehloLines, ['SIZE', 'PIPELINING']);
+            assert.deepStrictEqual(client._supportedExtensions, ['PIPELINING', 'SIZE']);
+            assert.strictEqual(client._maxAllowedSize, 0);
+            client.close();
+        } finally {
+            await closeServer(server);
+        }
+    });
+});
