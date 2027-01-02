@@ -426,6 +426,27 @@ function maskAuthCommand(cmd: string): string {
 }
 
 /**
+ * Extracts the extension lines from an EHLO/LHLO reply, dropping the greeting line
+ * (RFC 5321 section 4.1.1.1).
+ */
+function parseEhloLines(str: string): string[] {
+    return str
+        .split(/\r?\n/)
+        .slice(1)
+        .map(line => line.replace(/^\d+[ -]/, '').trim())
+        .filter(line => line);
+}
+
+/**
+ * Returns the uppercased EHLO keyword of a single extension line (the first
+ * whitespace-delimited token per RFC 5321 section 4.1.1.1).
+ */
+function ehloKeyword(line: string): string {
+    const space = line.search(/[ \t]/);
+    return (space < 0 ? line : line.slice(0, space)).toUpperCase();
+}
+
+/**
  * Generates a SMTP connection object
  *
  * Optional options object takes the following possible properties:
@@ -2355,7 +2376,7 @@ class SMTPConnection extends EventEmitter {
         }
 
         // Detect if the server supports STARTTLS
-        if (!this.secure && !this.options.ignoreTLS && (/[ -]STARTTLS\b/im.test(str) || this.options.requireTLS)) {
+        if (!this.secure && !this.options.ignoreTLS && (this.options.requireTLS || parseEhloLines(str).some(line => ehloKeyword(line) === 'STARTTLS'))) {
             // kept for opportunisticTLS, a session that stays in plaintext still has these extensions
             this._plaintextEhlo = str;
             this._sendCommand('STARTTLS');
@@ -2374,58 +2395,47 @@ class SMTPConnection extends EventEmitter {
      * @internal
      */
     _parseEhloExtensions(str: string): void {
-        let match: RegExpMatchArray | null;
+        this._ehloLines = parseEhloLines(str);
 
-        this._ehloLines = str
-            .split(/\r?\n/)
-            .map(line => line.replace(/^\d+[ -]/, '').trim())
-            .filter(line => line)
-            .slice(1);
-
-        // Detect if the server supports SMTPUTF8
-        if (/[ -]SMTPUTF8\b/im.test(str)) {
-            this._supportedExtensions.push('SMTPUTF8');
-        }
-
-        // Detect if the server supports DSN
-        if (/[ -]DSN\b/im.test(str)) {
-            this._supportedExtensions.push('DSN');
-        }
-
-        // Detect if the server supports 8BITMIME
-        if (/[ -]8BITMIME\b/im.test(str)) {
-            this._supportedExtensions.push('8BITMIME');
-        }
-
-        // Detect if the server supports REQUIRETLS (RFC 8689)
-        if (/[ -]REQUIRETLS\b/im.test(str)) {
-            this._supportedExtensions.push('REQUIRETLS');
-        }
-
-        // Detect if the server supports PIPELINING
-        if (/[ -]PIPELINING\b/im.test(str)) {
-            this._supportedExtensions.push('PIPELINING');
-        }
-
-        // Detect if the server supports AUTH
-        if (/[ -]AUTH\b/i.test(str)) {
-            this.allowsAuth = true;
-        }
-
-        // Detect the advertised SASL mechanisms. The list is split into whole tokens rather
-        // than searched for each name with a pattern: the patterns this replaced let two
-        // whitespace runs overlap and backtracked quadratically over an AUTH line padded with
-        // spaces, so a hostile server could stall the event loop from its EHLO reply
-        // (GHSA-4ffr-jq9g-5ffx).
+        const extensions = new Set<string>();
         const authMechanisms = new Set<string>();
         for (const line of this._ehloLines) {
-            const authMatch = /^AUTH[\s=](.*)/i.exec(line);
+            // AUTH is allowed in both "AUTH MECH ..." (RFC 4954) and legacy "AUTH=MECH ..."
+            // forms. The list is split into whole tokens rather than searched for each name
+            // with a pattern: the patterns this replaced let two whitespace runs overlap and
+            // backtracked quadratically over an AUTH line padded with spaces, so a hostile
+            // server could stall the event loop from its EHLO reply (GHSA-4ffr-jq9g-5ffx).
+            const authMatch = /^AUTH(?:[ \t=](.*))?$/i.exec(line);
             if (authMatch) {
-                for (const mechanism of authMatch[1].split(/[\s=]+/)) {
-                    authMechanisms.add(mechanism.toUpperCase());
+                this.allowsAuth = true;
+                if (authMatch[1]) {
+                    for (const mechanism of authMatch[1].split(/[ \t=]+/)) {
+                        authMechanisms.add(mechanism.toUpperCase());
+                    }
                 }
+                continue;
+            }
+
+            const keyword = ehloKeyword(line);
+            if (keyword === 'SIZE') {
+                if (!extensions.has('SIZE')) {
+                    extensions.add('SIZE');
+                    const space = line.search(/[ \t]/);
+                    const param = space < 0 ? '' : line.slice(space + 1).trim();
+                    const sizeMatch = /^(\d+)(?:[ \t]|$)/.exec(param);
+                    this._maxAllowedSize = sizeMatch ? Number(sizeMatch[1]) || 0 : 0;
+                }
+            } else {
+                extensions.add(keyword);
             }
         }
+
+        for (const extension of ['SMTPUTF8', 'DSN', '8BITMIME', 'REQUIRETLS', 'PIPELINING']) {
+            if (extensions.has(extension)) {
+                this._supportedExtensions.push(extension);
+            }
+        }
+
         // listed in order of preference, the first one the credentials allow is used
         for (const mechanism of ['PLAIN', 'LOGIN', 'CRAM-MD5', 'XOAUTH2']) {
             if (authMechanisms.has(mechanism)) {
@@ -2433,10 +2443,8 @@ class SMTPConnection extends EventEmitter {
             }
         }
 
-        // Detect if the server supports SIZE extensions (and the max allowed size)
-        if ((match = str.match(/[ -]SIZE(?:[ \t]+(\d+))?/im))) {
+        if (extensions.has('SIZE')) {
             this._supportedExtensions.push('SIZE');
-            this._maxAllowedSize = Number(match[1]) || 0;
         }
     }
 
