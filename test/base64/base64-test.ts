@@ -51,6 +51,16 @@ describe('Base64 Tests', () => {
             assert.strictEqual(wrapped, 'A'.repeat(76) + '\r\n' + 'A'.repeat(76));
         });
 
+        it('should not wrap when lineLength is false', () => {
+            assert.strictEqual(base64.wrap(exactMultipleBase64, false), exactMultipleBase64);
+        });
+
+        it('should normalize fractional and non-finite lineLength values like Encoder', () => {
+            assert.strictEqual(base64.wrap('ABCDEFGHIJ', 4.7), 'ABCD\r\nEFGH\r\nIJ');
+            assert.strictEqual(base64.wrap(exactMultipleBase64, Infinity), base64.wrap(exactMultipleBase64, 76));
+            assert.strictEqual(base64.wrap(exactMultipleBase64, -10), base64.wrap(exactMultipleBase64, 76));
+        });
+
         it('should preserve content and never emit trailing whitespace across single- and cross-chunk inputs', () => {
             // lineLength=8 -> chunkLength = 8 * 1024 = 8192. Sweep covers:
             // sub-lineLength, single-chunk exact/non-exact, single-chunk boundary,
