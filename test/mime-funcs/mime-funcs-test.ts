@@ -65,6 +65,12 @@ describe('Mime-Funcs Tests', { timeout: 50 * 1000 }, () => {
         it('should encode base64', () => {
             assert.strictEqual('=?UTF-8?B?U2VlIG9uIMO1aGluIHRlc3Q=?=', mimeFuncs.encodeWord('See on õhin test', 'B'));
         });
+
+        it('should not emit an empty encoded word when a base64 chunk starts with a surrogate pair', () => {
+            assert.strictEqual('=?UTF-8?B?8J+YgA==?=', mimeFuncs.encodeWord('\u{1F600}', 'B', 16));
+            assert.strictEqual('=?UTF-8?B?8J+YgA==?= =?UTF-8?B?YQ==?=', mimeFuncs.encodeWord('\u{1F600}a', 'B', 16));
+            assert.strictEqual('=?UTF-8?B?8KCAgA==?=', mimeFuncs.encodeWord('\u{20000}', 'B', 16));
+        });
     });
 
     describe('#splitMimeEncodedString', () => {
