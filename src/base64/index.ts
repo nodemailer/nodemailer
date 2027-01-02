@@ -69,8 +69,10 @@ function wrapBuffer(src: Buffer, lineLength: number, final: boolean): { output: 
  */
 export function wrap(str: string, lineLength?: number | false): string {
     str = (str || '').toString();
-    // a negative length would step backwards through the input and never finish
-    lineLength = Math.max(Number(lineLength) || 76, 1);
+    if (lineLength === false) {
+        return str;
+    }
+    lineLength = normalizeLineLength(lineLength);
 
     if (str.length <= lineLength) {
         return str;
